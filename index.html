@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planilla Diaria de Obra - Control de Equipos y Personal BSD</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#fdf2f2',
+                            100: '#fde4e4',
+                            500: '#b41f25',
+                            600: '#9b1a1f',
+                            700: '#7e1318',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .fade-in {
+            animation: fadeIn 0.25s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col selection:bg-[#b41f25] selection:text-white">
+
+    <!-- Header / Encabezado -->
+    <header class="bg-slate-800/95 backdrop-blur-md border-b border-slate-700 shadow-lg py-3.5 px-4 sm:px-6 sticky top-0 z-50">
+        <div class="max-w-5xl mx-auto flex flex-col gap-3">
+            
+            <div class="flex items-center justify-between gap-4">
+                <!-- Logo BSD (Izquierda) -->
+                <div class="bg-white px-3 py-1.5 rounded-xl shadow-md shrink-0 flex items-center justify-center border border-slate-200 h-12 sm:h-14 min-w-[96px]">
+                    <img src="logobsd.png" alt="Logo BSD" class="max-h-9 sm:max-h-11 w-auto object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <div class="hidden items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[#b41f25]"></span>
+                        <span class="text-sm font-extrabold text-[#b41f25] tracking-wider">BSD</span>
+                    </div>
+                </div>
+
+                <!-- Título Central -->
+                <div class="text-center flex-grow">
+                    <h1 class="text-lg sm:text-2xl font-bold tracking-tight text-white">
+                        Planilla Diaria de Obra
+                    </h1>
+                    <p class="text-xs text-slate-400 hidden sm:block">Control de Equipos, Personal, Combustible y Actividades</p>
+                </div>
+
+                <!-- Logo Cliente SSR MINING (Derecha) -->
+                <div class="bg-white px-3 py-1.5 rounded-xl shadow-md shrink-0 flex items-center justify-center border border-slate-200 h-12 sm:h-14 min-w-[96px]">
+                    <img src="logocliente.png" alt="Logo SSR Mining" class="max-h-9 sm:max-h-11 w-auto object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                    <span class="hidden text-xs font-extrabold text-slate-800 tracking-wider">SSR MINING</span>
+                </div>
+            </div>
+
+            <!-- Fila Inferior: Fecha -->
+            <div class="flex items-center justify-center pt-2 border-t border-slate-700/60">
+                <div id="date-display" class="bg-slate-700/60 px-4 py-1.5 rounded-xl text-xs text-slate-200 font-medium border border-slate-600 capitalize"></div>
+            </div>
+
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-5xl w-full mx-auto p-4 sm:p-6 md:p-8">
+        
+        <form id="obra-form" class="space-y-6">
+            
+            <!-- PUNTO 1: Selector Principal (Máquina/Vehículo vs Personal) -->
+            <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
+                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
+                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">1</span>
+                    Tipo de Parte Diario (Máquinas o Personal)
+                </h2>
+
+                <!-- Selector Rápido: Máquina vs Personal -->
+                <div class="grid grid-cols-2 gap-3 mb-5">
+                    <button type="button" id="btn-modo-maquina" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg">
+                        🚜 Máquinas / Camionetas
+                    </button>
+                    <button type="button" id="btn-modo-personal" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500">
+                        👷 Personal de Obra
+                    </button>
+                </div>
+
+                <!-- BLOQUE A: SELECCIÓN DE MÁQUINAS / CAMIONETAS -->
+                <div id="bloque-identificacion-maquina" class="grid grid-cols-1 md:grid-cols-3 gap-5 fade-in">
+                    <div class="md:col-span-3">
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">Nombre y Apellido del Chofer / Operador</label>
+                        <input type="text" id="operador-input" placeholder="Ej: Juan Pérez" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">1. Categoría</label>
+                        <select id="categoria-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            <option value="">Seleccione categoría...</option>
+                            <option value="Livianos">Vehículos Livianos (Camionetas)</option>
+                            <option value="Maquinaria">Maquinaria Vial (Cargadora / Retropala)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">2. Tipo de Equipo</label>
+                        <select id="subcategoria-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25] disabled:opacity-40" disabled>
+                            <option value="">Primero seleccione categoría...</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">3. Equipo Específico</label>
+                        <select id="equipo-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25] disabled:opacity-40" disabled>
+                            <option value="">Primero seleccione tipo...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- BLOQUE B: SELECCIÓN DE PERSONAL (RELLENO AUTOMÁTICO) -->
+                <div id="bloque-identificacion-personal" class="hidden grid grid-cols-1 md:grid-cols-12 gap-5 fade-in">
+                    <div class="md:col-span-4">
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">1. Área / Rol del Personal</label>
+                        <select id="personal-rol-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            <option value="">Seleccione área / rol...</option>
+                            <option value="Ayudantes">Ayudantes (Grupo completo)</option>
+                            <option value="Prevencionista">Prevencionista</option>
+                            <option value="Supervisor">Supervisor</option>
+                        </select>
+                    </div>
+
+                    <div class="md:col-span-8">
+                        <label class="block text-sm font-medium text-slate-300 mb-1.5">2. Personal Asignado (Relleno Automático)</label>
+                        <input type="text" id="personal-nombre-auto" readonly placeholder="Seleccione primero el área / rol..." class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-3 text-emerald-400 font-semibold cursor-not-allowed">
+                    </div>
+                </div>
+            </div>
+
+            <!-- PUNTO 2: Detalles según Equipo o Personal -->
+            <div id="sec2-container" class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden transition-all">
+                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
+                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
+                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">2</span>
+                    <span id="sec2-titulo">Actividad y Detalle de Jornada</span>
+                </h2>
+
+                <div id="sec2-content" class="space-y-4">
+                    <!-- Mensaje Inicial -->
+                    <div id="panel-inicial" class="bg-slate-900/40 p-6 rounded-xl border border-slate-700/60 text-center text-slate-400 text-sm">
+                        ⚠️ Seleccione un equipo o rol de personal en el Punto 1 para desplegar los campos correspondientes.
+                    </div>
+
+                    <!-- Panel Camionetas -->
+                    <div id="panel-camioneta" class="sec-panel hidden space-y-5 fade-in">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Inicial</label>
+                                <div class="relative">
+                                    <input type="number" id="camioneta-km-inicial" min="0" step="0.1" placeholder="Ej: 45200" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Km</span>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Final</label>
+                                <div class="relative">
+                                    <input type="number" id="camioneta-km-final" min="0" step="0.1" placeholder="Ej: 45320" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Km</span>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Recorridos (Auto)</label>
+                                <div class="relative">
+                                    <input type="text" id="camioneta-km" readonly value="0" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-emerald-400 font-bold cursor-not-allowed">
+                                    <span class="absolute right-4 top-3.5 text-xs text-emerald-500/80 font-bold">Km</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Actividad / Comentarios de la Jornada</label>
+                            <input type="text" id="camioneta-comentarios" placeholder="Ej: Transporte de personal, recorrida de obra, etc." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                        </div>
+
+                        <!-- Sección Exclusiva Camioneta AG022VW -->
+                        <div id="panel-reparto-combustible" class="hidden pt-4 border-t border-slate-700/70 space-y-3 fade-in">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-sm font-bold text-red-400 uppercase tracking-wider flex items-center gap-2">
+                                        🛢️ Reparto de Combustible a Equipos (Camioneta AG022VW)
+                                    </h3>
+                                    <p class="text-xs text-slate-400">Registre las entregas de gasoil realizadas desde esta unidad hacia otros equipos en obra.</p>
+                                </div>
+                                <button type="button" id="btn-add-reparto" class="bg-[#b41f25]/20 hover:bg-[#b41f25]/30 text-red-300 border border-[#b41f25]/30 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all self-start sm:self-auto shrink-0">
+                                    + Agregar entrega
+                                </button>
+                            </div>
+                            <div id="repartos-lista" class="space-y-3"></div>
+                        </div>
+                    </div>
+
+                    <!-- Panel Maquinaria -->
+                    <div id="panel-maquinaria" class="sec-panel hidden space-y-4 fade-in">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horómetro Inicial</label>
+                                <div class="relative">
+                                    <input type="number" id="maquinaria-horo-inicial" min="0" step="0.1" placeholder="Ej: 1250.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Hs</span>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horómetro Final</label>
+                                <div class="relative">
+                                    <input type="number" id="maquinaria-horo-final" min="0" step="0.1" placeholder="Ej: 1258.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Hs</span>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horas Trabajadas (Auto)</label>
+                                <div class="relative">
+                                    <input type="text" id="maquinaria-horas-trabajadas" readonly value="0.0" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-emerald-400 font-bold cursor-not-allowed">
+                                    <span class="absolute right-4 top-3.5 text-xs text-emerald-500/80 font-bold">Hs</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Sector de Trabajo</label>
+                            <input type="text" id="maquinaria-sector" placeholder="Ej: Obrador, Acceso Principal, Zona Norte, Acopio..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Detalle del Trabajo Realizado</label>
+                            <textarea id="maquinaria-detalle" rows="3" placeholder="Describa las tareas ejecutadas durante la jornada..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Panel Personal (Ayudantes / Prevencionista / Supervisor) -->
+                    <div id="panel-personal" class="sec-panel hidden space-y-4 fade-in">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Sector de Trabajo</label>
+                                <input type="text" id="personal-sector" placeholder="Ej: Frente Norte, Obrador, Planta..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Empresa (Cliente)</label>
+                                <input type="text" id="personal-empresa" value="SSR MINING" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/70">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Empezó (Hora : Min)</label>
+                                <input type="time" id="personal-empezo" value="08:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Terminó (Hora : Min)</label>
+                                <input type="time" id="personal-termino" value="18:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Tiempo Total (-1h Almuerzo)</label>
+                                <input type="text" id="personal-tiempo" readonly value="9 hs 00 min" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-2.5 text-emerald-400 font-bold cursor-not-allowed">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label id="lbl-personal-tarea" class="block text-sm font-medium text-slate-300 mb-1.5">Descripción de Tareas Realizadas</label>
+                            <textarea id="personal-detalle" rows="3" placeholder="Describa detalladamente las tareas realizadas en la jornada..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PUNTO 3: Carga de Gasoil (Solo visible en modo Máquinas / Camionetas) -->
+            <div id="sec3-gasoil" class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
+                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
+                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">3</span>
+                    <span id="lbl-punto3-titulo">Carga de Gasoil</span>
+                </h2>
+
+                <!-- Bloque exclusivo para Camioneta AG022VW -->
+                <div id="container-cisterna-carga" class="hidden mb-4 p-4 bg-slate-900/70 rounded-xl border border-red-500/30 fade-in">
+                    <label class="block text-sm font-semibold text-red-400 mb-1.5">🛢️ Carga de Combustible INGRESADA al Tanque de Abastecimiento (AG022VW)</label>
+                    <div class="relative">
+                        <input type="number" id="cisterna-litros" min="0" step="0.1" placeholder="Ej: 1000 (Litros reabastecidos para repartir en obra)" class="w-full bg-slate-900 border border-red-500/40 rounded-xl pl-4 pr-20 py-3 text-white font-bold focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                        <span class="absolute right-4 top-3.5 text-xs text-red-400 font-bold">Lts Tanque</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1.5">Ingrese aquí el volumen total de gasoil cargado en el tanque/cisterna auxiliar de la camioneta para abastecer a otros equipos.</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <div>
+                        <label id="lbl-gasoil-input" class="block text-sm font-medium text-slate-300 mb-1.5">Litros de Gasoil Cargados hoy (Consumo Propio)</label>
+                        <div class="relative">
+                            <input type="number" id="gasoil-litros" min="0" step="0.1" placeholder="Ej: 85 (Dejar en 0 si no cargó)" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-16 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Lts Motor</span>
+                        </div>
+                    </div>
+                    <div id="lbl-gasoil-desc" class="text-xs text-slate-400 bg-slate-900/50 p-3.5 rounded-xl border border-slate-700/50">
+                        ⛽ Registre la cantidad total de litros de combustible cargados al tanque propio del equipo durante la jornada.
+                    </div>
+                </div>
+            </div>
+
+            <!-- PUNTO 4: Paradas y Novedades -->
+            <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
+                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
+                    <span id="badge-punto4" class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">4</span>
+                    Paradas y Novedades
+                </h2>
+
+                <div class="space-y-4">
+                    <div class="flex items-center space-x-3 bg-slate-900 p-3.5 rounded-xl border border-slate-700">
+                        <input type="checkbox" id="chk-detencion" class="w-5 h-5 text-[#b41f25] rounded bg-slate-950 border-slate-700 focus:ring-[#b41f25] accent-[#b41f25] cursor-pointer">
+                        <label id="lbl-chk-detencion" for="chk-detencion" class="text-sm font-medium text-slate-200 cursor-pointer">
+                            ¿El equipo tuvo paradas, detenciones o novedades hoy?
+                        </label>
+                    </div>
+
+                    <div id="panel-detencion" class="hidden bg-slate-900/60 p-4 rounded-xl border border-slate-700/60 space-y-4 fade-in">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Motivo / Tipo de Parada o Novedad</label>
+                                <select id="detencion-tipo" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                    <option value="Desperfecto Mecánico">Desperfecto Mecánico / Avería</option>
+                                    <option value="Stand by Climático">Stand by Climático</option>
+                                    <option value="Service / Mantenimiento">Service / Mantenimiento</option>
+                                    <option value="Espera / Operativo">Espera / Motivo Operativo</option>
+                                    <option value="Novedad Seguridad / Higiene">Novedad de Seguridad e Higiene</option>
+                                    <option value="Otro">Otro (Especificar...)</option>
+                                </select>
+                            </div>
+
+                            <div id="container-detencion-otro" class="hidden">
+                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Especifique el Motivo ("Otro")</label>
+                                <input type="text" id="detencion-otro-texto" placeholder="Ej: Falta de repuesto / Trámite..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Detalle / Observaciones</label>
+                            <textarea id="detencion-observacion" rows="3" placeholder="Detalle horario, motivo o comentarios adicionales..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botones -->
+            <div class="flex flex-col sm:flex-row gap-4 justify-end pt-2">
+                <button type="button" id="btn-limpiar" class="px-6 py-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition-all">
+                    Limpiar Formulario
+                </button>
+                <button type="submit" id="btn-submit" class="px-8 py-3 rounded-xl bg-[#b41f25] hover:bg-[#9b1a1f] text-white font-bold shadow-lg shadow-[#b41f25]/20 transition-all flex items-center justify-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>Enviar a Planilla y Generar Reporte</span>
+                </button>
+            </div>
+
+        </form>
+
+        <!-- OUTPUT REPORTE -->
+        <div id="resultado-container" class="hidden mt-8 bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 fade-in">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <h3 class="text-lg font-bold text-red-400 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                    </svg>
+                    Reporte Diario Generado
+                </h3>
+                <div class="flex gap-2 w-full sm:w-auto">
+                    <button id="btn-csv" class="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5 shadow">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                        Descargar CSV
+                    </button>
+                    <button id="btn-copiar" class="flex-1 sm:flex-none bg-[#b41f25] hover:bg-[#9b1a1f] text-white font-semibold px-4 py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5 shadow">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                        </svg>
+                        Copiar Reporte
+                    </button>
+                </div>
+            </div>
+
+            <div id="reporte-texto" class="bg-slate-900 border border-slate-700 p-4 rounded-xl text-sm font-mono text-slate-300 whitespace-pre-wrap leading-relaxed select-all"></div>
+        </div>
+
+    </main>
+
+    <footer class="text-center py-6 text-xs text-slate-500 border-t border-slate-800 mt-12">
+        Sistema de Control de Obra • BSD
+    </footer>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-[#b41f25] text-white px-4 py-3 rounded-xl font-bold shadow-2xl transition-all transform translate-y-20 opacity-0 z-50 flex items-center gap-2">
+        <span id="toast-msg">Notificación</span>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwCoT8_fsdnVE21qC3ESSu3ToNd9yzy-I6ZSLjmmYqljUrZdZeeNzF0eHKfQNRrU7Zu/exec';
+
+        // Estructura de Equipos
+        const equiposEstructura = {
+            "Livianos": {
+                "Camioneta": [
+                    { id: "AG022VW", label: "Camioneta AG022VW (Abastecimiento / Combustible)", esAbastecimiento: true },
+                    { id: "AE784XP", label: "Camioneta AE784XP", esAbastecimiento: false }
+                ]
+            },
+            "Maquinaria": {
+                "Pala Cargadora": [
+                    { id: "Develon SD 300", label: "Cargadora Develon SD 300", esAbastecimiento: false }
+                ],
+                "Retropala": [
+                    { id: "John Deere 310L", label: "Retropala John Deere 310L", esAbastecimiento: false }
+                ]
+            }
+        };
+
+        // Relleno automático de Personal según el rol elegido
+        const personalAsignado = {
+            "Ayudantes": "Flores Villegas Ramon, Colqui Cristian Elias, Callata Alan, Bustamante Cristian, Vargas Jose Luis, Colqui Nelson",
+            "Prevencionista": "Veronica Blanco",
+            "Supervisor": "Vera Del Valle"
+        };
+
+        const listaEquiposReceptores = [
+            "Cargadora Develon SD 300",
+            "Retropala John Deere 310L",
+            "Camioneta AG022VW",
+            "Camioneta AE784XP",
+            "Otro equipo / Auxiliar"
+        ];
+
+        let modoActual = 'MAQUINA';
+
+        // DOM Elements
+        const btnModoMaquina = document.getElementById('btn-modo-maquina');
+        const btnModoPersonal = document.getElementById('btn-modo-personal');
+        const bloqueIdMaquina = document.getElementById('bloque-identificacion-maquina');
+        const bloqueIdPersonal = document.getElementById('bloque-identificacion-personal');
+
+        const operadorInput = document.getElementById('operador-input');
+        const categoriaSelect = document.getElementById('categoria-select');
+        const subcategoriaSelect = document.getElementById('subcategoria-select');
+        const equipoSelect = document.getElementById('equipo-select');
+
+        const personalRolSelect = document.getElementById('personal-rol-select');
+        const personalNombreAuto = document.getElementById('personal-nombre-auto');
+
+        const sec2Titulo = document.getElementById('sec2-titulo');
+        const sec3Gasoil = document.getElementById('sec3-gasoil');
+        const badgePunto4 = document.getElementById('badge-punto4');
+        const lblChkDetencion = document.getElementById('lbl-chk-detencion');
+
+        const form = document.getElementById('obra-form');
+        const resultadoContainer = document.getElementById('resultado-container');
+        const reporteTexto = document.getElementById('reporte-texto');
+        const btnSubmit = document.getElementById('btn-submit');
+        const chkDetencion = document.getElementById('chk-detencion');
+        const panelDetencion = document.getElementById('panel-detencion');
+        const detencionTipo = document.getElementById('detencion-tipo');
+        const containerOtro = document.getElementById('container-detencion-otro');
+
+        // Mostrar Fecha Actual
+        document.getElementById('date-display').innerText = new Date().toLocaleDateString('es-AR', { 
+            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
+        });
+
+        // Cambio entre Modo Máquinas y Modo Personal
+        btnModoMaquina.addEventListener('click', () => cambiarModo('MAQUINA'));
+        btnModoPersonal.addEventListener('click', () => cambiarModo('PERSONAL'));
+
+        function cambiarModo(nuevoModo) {
+            modoActual = nuevoModo;
+            document.querySelectorAll('.sec-panel').forEach(p => p.classList.add('hidden'));
+
+            if (nuevoModo === 'MAQUINA') {
+                btnModoMaquina.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg";
+                btnModoPersonal.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500";
+                
+                bloqueIdMaquina.classList.remove('hidden');
+                bloqueIdPersonal.classList.add('hidden');
+                sec3Gasoil.classList.remove('hidden');
+                badgePunto4.textContent = "4";
+                lblChkDetencion.textContent = "¿El equipo tuvo paradas, detenciones o novedades hoy?";
+                configurarPunto2SegunEquipo();
+            } else {
+                btnModoPersonal.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg";
+                btnModoMaquina.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500";
+                
+                bloqueIdMaquina.classList.add('hidden');
+                bloqueIdPersonal.classList.remove('hidden');
+                sec3Gasoil.classList.add('hidden');
+                badgePunto4.textContent = "3";
+                lblChkDetencion.textContent = "¿Hubo novedades, observaciones especiales o interrupciones hoy?";
+                configurarPanelPersonal();
+            }
+        }
+
+        // Relleno automático de nombres al elegir el rol de Personal
+        personalRolSelect.addEventListener('change', function() {
+            const rol = this.value;
+            personalNombreAuto.value = personalAsignado[rol] || "";
+            configurarPanelPersonal();
+        });
+
+        function configurarPanelPersonal() {
+            const rol = personalRolSelect.value;
+            const nombre = personalNombreAuto.value;
+            const panelInicial = document.getElementById('panel-inicial');
+            const panelPersonal = document.getElementById('panel-personal');
+            const lblTarea = document.getElementById('lbl-personal-tarea');
+
+            if (!rol || !nombre) {
+                panelInicial.classList.remove('hidden');
+                panelPersonal.classList.add('hidden');
+                sec2Titulo.textContent = "Actividad y Detalle de Jornada (Personal)";
+                return;
+            }
+
+            panelInicial.classList.add('hidden');
+            panelPersonal.classList.remove('hidden');
+
+            if (rol === 'Ayudantes') {
+                sec2Titulo.textContent = "Tareas Realizadas - Ayudantes";
+                lblTarea.textContent = "Detalle de Tareas Realizadas por los Ayudantes";
+            } else if (rol === 'Prevencionista') {
+                sec2Titulo.textContent = `Parte Diario Prevencionista (${nombre})`;
+                lblTarea.textContent = "Tareas de Seguridad e Higiene (Charlas, inspecciones, permisos, control EPP, etc.)";
+            } else if (rol === 'Supervisor') {
+                sec2Titulo.textContent = `Parte Diario Supervisor (${nombre})`;
+                lblTarea.textContent = "Tareas de Supervisión (Coordinación de frentes, avance de obra, novedades, etc.)";
+            }
+        }
+
+        // Cálculo automático de Tiempo Trabajado (Personal) descontando 1 hora de almuerzo
+        const empezoInput = document.getElementById('personal-empezo');
+        const terminoInput = document.getElementById('personal-termino');
+        const tiempoInput = document.getElementById('personal-tiempo');
+
+        function calcularTiempoPersonal() {
+            if (!empezoInput.value || !terminoInput.value) {
+                tiempoInput.value = "0 hs 00 min";
+                return { hs: 0, min: 0, texto: "0 hs 00 min" };
+            }
+            const [h1, m1] = empezoInput.value.split(':').map(Number);
+            const [h2, m2] = terminoInput.value.split(':').map(Number);
+            let diffMin = (h2 * 60 + m2) - (h1 * 60 + m1);
+            if (diffMin < 0) diffMin += 24 * 60;
+
+            if (diffMin > 60) {
+                diffMin -= 60;
+            } else {
+                diffMin = 0;
+            }
+
+            const hs = Math.floor(diffMin / 60);
+            const min = diffMin % 60;
+            const texto = `${hs} hs ${String(min).padStart(2, '0')} min`;
+            tiempoInput.value = texto;
+            return { hs, min, texto };
+        }
+
+        empezoInput.addEventListener('change', calcularTiempoPersonal);
+        terminoInput.addEventListener('change', calcularTiempoPersonal);
+
+        // Lógica de Selección de Máquinas / Camionetas
+        categoriaSelect.addEventListener('change', function() {
+            const cat = this.value;
+            subcategoriaSelect.innerHTML = '<option value="">Seleccione tipo de equipo...</option>';
+            equipoSelect.innerHTML = '<option value="">Primero seleccione tipo...</option>';
+            equipoSelect.disabled = true;
+
+            if (cat && equiposEstructura[cat]) {
+                subcategoriaSelect.disabled = false;
+                Object.keys(equiposEstructura[cat]).forEach(sub => {
+                    const opt = document.createElement('option');
+                    opt.value = sub;
+                    opt.textContent = sub;
+                    subcategoriaSelect.appendChild(opt);
+                });
+            } else {
+                subcategoriaSelect.disabled = true;
+            }
+            configurarPunto2SegunEquipo();
+        });
+
+        subcategoriaSelect.addEventListener('change', function() {
+            const cat = categoriaSelect.value;
+            const sub = this.value;
+            equipoSelect.innerHTML = '<option value="">Seleccione equipo específico...</option>';
+
+            if (cat && sub && equiposEstructura[cat] && equiposEstructura[cat][sub]) {
+                equipoSelect.disabled = false;
+                equiposEstructura[cat][sub].forEach(eq => {
+                    const opt = document.createElement('option');
+                    opt.value = eq.label;
+                    opt.dataset.id = eq.id;
+                    opt.dataset.abastecimiento = eq.esAbastecimiento ? "true" : "false";
+                    opt.textContent = eq.label;
+                    equipoSelect.appendChild(opt);
+                });
+            } else {
+                equipoSelect.disabled = true;
+            }
+            configurarPunto2SegunEquipo();
+        });
+
+        equipoSelect.addEventListener('change', configurarPunto2SegunEquipo);
+
+        function esCamionetaAbastecimiento() {
+            const selectedOption = equipoSelect.options[equipoSelect.selectedIndex];
+            return selectedOption && selectedOption.dataset.abastecimiento === "true";
+        }
+
+        function configurarPunto2SegunEquipo() {
+            if (modoActual !== 'MAQUINA') return;
+
+            const cat = categoriaSelect.value;
+            const sub = subcategoriaSelect.value;
+            const esAbast = esCamionetaAbastecimiento();
+
+            const panelInicial = document.getElementById('panel-inicial');
+            const panelCamioneta = document.getElementById('panel-camioneta');
+            const panelMaquinaria = document.getElementById('panel-maquinaria');
+            const panelReparto = document.getElementById('panel-reparto-combustible');
+            const containerCisterna = document.getElementById('container-cisterna-carga');
+            const lblPunto3 = document.getElementById('lbl-punto3-titulo');
+            const lblGasoilInput = document.getElementById('lbl-gasoil-input');
+            const inputComentarios = document.getElementById('camioneta-comentarios');
+
+            panelInicial.classList.add('hidden');
+            document.querySelectorAll('.sec-panel').forEach(p => p.classList.add('hidden'));
+
+            if (esAbast) {
+                containerCisterna.classList.remove('hidden');
+                lblPunto3.textContent = "Control de Carga Cisterna y Consumo Propio";
+                lblGasoilInput.textContent = "Gasoil Motor Propio Camioneta (Litros)";
+            } else {
+                containerCisterna.classList.add('hidden');
+                lblPunto3.textContent = "Carga de Gasoil";
+                lblGasoilInput.textContent = "Litros de Gasoil Cargados hoy (Consumo Propio)";
+            }
+
+            if (!cat || !sub) {
+                panelInicial.classList.remove('hidden');
+                sec2Titulo.textContent = "Actividad y Detalle de Jornada";
+                return;
+            }
+
+            if (sub === "Camioneta" || cat === "Livianos") {
+                panelCamioneta.classList.remove('hidden');
+                if (esAbast) {
+                    sec2Titulo.textContent = "Recorrido, Actividad y Reparto de Combustible";
+                    inputComentarios.placeholder = "Ej: Transporte de personal, abastecimiento de combustible, etc.";
+                    panelReparto.classList.remove('hidden');
+                    if (document.querySelectorAll('.reparto-item').length === 0) {
+                        agregarFilaReparto();
+                    }
+                } else {
+                    sec2Titulo.textContent = "Recorrido y Actividad de Camioneta";
+                    inputComentarios.placeholder = "Ej: Transporte de personal, recorrida de obra, etc.";
+                    panelReparto.classList.add('hidden');
+                }
+            } else {
+                sec2Titulo.textContent = "Sector y Detalle del Trabajo";
+                panelMaquinaria.classList.remove('hidden');
+            }
+        }
+
+        // Gestión dinámica de filas de reparto de combustible (AG022VW)
+        document.getElementById('btn-add-reparto').addEventListener('click', agregarFilaReparto);
+
+        function agregarFilaReparto() {
+            const lista = document.getElementById('repartos-lista');
+            const div = document.createElement('div');
+            div.className = "reparto-item grid grid-cols-1 sm:grid-cols-12 gap-3 items-center bg-slate-950/50 p-3.5 rounded-xl border border-slate-800 fade-in";
+            const opcionesEq = listaEquiposReceptores.map(eq => `<option value="${eq}">${eq}</option>`).join('');
+
+            div.innerHTML = `
+                <div class="sm:col-span-7">
+                    <label class="block text-xs text-slate-400 mb-1">Equipo Receptor</label>
+                    <select class="reparto-receptor w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                        <option value="">Seleccione equipo receptor...</option>
+                        ${opcionesEq}
+                    </select>
+                </div>
+                <div class="sm:col-span-4">
+                    <label class="block text-xs text-slate-400 mb-1">Litros Despachados</label>
+                    <input type="number" min="0" step="0.1" placeholder="Ej: 150" class="reparto-litros w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                </div>
+                <div class="sm:col-span-1 flex justify-end pt-2 sm:pt-4">
+                    <button type="button" onclick="this.closest('.reparto-item').remove()" title="Eliminar fila" class="text-slate-500 hover:text-red-400 transition-colors p-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    </button>
+                </div>
+            `;
+            lista.appendChild(div);
+        }
+
+        // Toggle Paradas / Detenciones
+        chkDetencion.addEventListener('change', function() {
+            panelDetencion.classList.toggle('hidden', !this.checked);
+        });
+
+        detencionTipo.addEventListener('change', function() {
+            containerOtro.classList.toggle('hidden', this.value !== "Otro");
+        });
+
+        // Cálculo automático Km Recorridos
+        const kmInicialInput = document.getElementById('camioneta-km-inicial');
+        const kmFinalInput = document.getElementById('camioneta-km-final');
+        const kmRecorridosInput = document.getElementById('camioneta-km');
+
+        function calcularKmRecorridos() {
+            const ini = parseFloat(kmInicialInput.value);
+            const fin = parseFloat(kmFinalInput.value);
+            if (isNaN(ini) || isNaN(fin)) {
+                kmRecorridosInput.value = "0";
+                return 0;
+            }
+            const diff = fin - ini;
+            if (diff < 0) {
+                kmRecorridosInput.value = "0 (Verificar Final < Inicial)";
+                kmRecorridosInput.classList.replace('text-emerald-400', 'text-red-400');
+                return 0;
+            }
+            const resultado = Number.isInteger(diff) ? diff.toString() : diff.toFixed(1);
+            kmRecorridosInput.value = resultado;
+            kmRecorridosInput.classList.replace('text-red-400', 'text-emerald-400');
+            return parseFloat(resultado);
+        }
+        kmInicialInput.addEventListener('input', calcularKmRecorridos);
+        kmFinalInput.addEventListener('input', calcularKmRecorridos);
+
+        // Cálculo automático Horas Trabajadas
+        const horoInicialInput = document.getElementById('maquinaria-horo-inicial');
+        const horoFinalInput = document.getElementById('maquinaria-horo-final');
+        const horasTrabajadasInput = document.getElementById('maquinaria-horas-trabajadas');
+
+        function calcularHorasTrabajadas() {
+            const ini = parseFloat(horoInicialInput.value);
+            const fin = parseFloat(horoFinalInput.value);
+            if (isNaN(ini) || isNaN(fin)) {
+                horasTrabajadasInput.value = "0.0";
+                return 0;
+            }
+            const diff = fin - ini;
+            if (diff < 0) {
+                horasTrabajadasInput.value = "0.0 (Verificar Final < Inicial)";
+                horasTrabajadasInput.classList.replace('text-emerald-400', 'text-red-400');
+                return 0;
+            }
+            const resultado = diff.toFixed(1);
+            horasTrabajadasInput.value = resultado;
+            horasTrabajadasInput.classList.replace('text-red-400', 'text-emerald-400');
+            return parseFloat(resultado);
+        }
+        horoInicialInput.addEventListener('input', calcularHorasTrabajadas);
+        horoFinalInput.addEventListener('input', calcularHorasTrabajadas);
+
+        // ENVÍO DE DATOS Y GENERACIÓN DE REPORTE
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const fechaStr = new Date().toLocaleDateString('es-AR');
+
+            let tieneDetencion = chkDetencion.checked;
+            let detencionMotivo = "-";
+            let detencionObservacion = "-";
+
+            if (tieneDetencion) {
+                let tipo = detencionTipo.value;
+                detencionMotivo = (tipo === "Otro")
+                    ? (document.getElementById('detencion-otro-texto').value.trim() || "Otro motivo sin especificar")
+                    : tipo;
+                detencionObservacion = document.getElementById('detencion-observacion').value.trim() || "Sin observaciones adicionales";
+            }
+
+            let filasPayload = [];
+            let reporte = "";
+
+            // RAMA 1: ENVÍO DE PERSONAL
+            if (modoActual === 'PERSONAL') {
+                const rolPersonal = personalRolSelect.value;
+                const nombrePersonal = personalNombreAuto.value;
+
+                if (!rolPersonal || !nombrePersonal) {
+                    showToast("Por favor, seleccione el área / rol del personal");
+                    return;
+                }
+
+                const sector = document.getElementById('personal-sector').value.trim() || "Obra General";
+                const empresa = document.getElementById('personal-empresa').value.trim() || "SSR MINING";
+                const detalleTrabajo = document.getElementById('personal-detalle').value.trim();
+
+                if (!detalleTrabajo) {
+                    showToast("Por favor, describa las tareas realizadas");
+                    return;
+                }
+
+                const [empHs, empMin] = (empezoInput.value || "08:00").split(':');
+                const [terHs, terMin] = (terminoInput.value || "18:00").split(':');
+                const tiempoCalc = calcularTiempoPersonal();
+
+                filasPayload.push({
+                    fecha: fechaStr,
+                    turno: "-",
+                    frente: 'PERSONAL',
+                    rolPersonal: rolPersonal,
+                    operador: nombrePersonal,
+                    sector: sector,
+                    maqOt: '-',
+                    detalleTrabajo: detalleTrabajo,
+                    empresa: empresa,
+                    empezoHs: empHs,
+                    empezoMin: empMin,
+                    terminoHs: terHs,
+                    terminoMin: terMin,
+                    tiempoTotal: tiempoCalc.texto,
+                    observaciones: tieneDetencion ? detencionObservacion : '-',
+                    detencion: tieneDetencion ? 'SI' : 'NO',
+                    detencionMotivo: detencionMotivo,
+                    detencionObservacion: detencionObservacion
+                });
+
+                reporte = `📋 PARTE DIARIO DE PERSONAL - BSD\n`;
+                reporte += `--------------------------------------------------\n`;
+                reporte += `📅 Fecha: ${fechaStr}\n`;
+                reporte += `👷 Área: ${rolPersonal}\n`;
+                reporte += `👤 Personal: ${nombrePersonal}\n`;
+                reporte += `📍 Sector: ${sector} | 🏢 Empresa: ${empresa}\n`;
+                reporte += `🕒 Horario: ${empezoInput.value} a ${terminoInput.value} (${tiempoCalc.texto} netos - 1h almuerzo)\n`;
+                reporte += `--------------------------------------------------\n`;
+                reporte += `🛠️ Tareas Realizadas:\n${detalleTrabajo}\n`;
+                if (tieneDetencion) {
+                    reporte += `⚠️ Novedades: ${detencionMotivo} - ${detencionObservacion}\n`;
+                }
+                reporte += `--------------------------------------------------`;
+            }
+            // RAMA 2: ENVÍO DE MÁQUINAS / CAMIONETAS
+            else {
+                const operador = operadorInput.value.trim();
+                const categoria = categoriaSelect.value;
+                const subcategoria = subcategoriaSelect.value;
+                const equipo = equipoSelect.value;
+                const esAbast = esCamionetaAbastecimiento();
+
+                if (!operador) {
+                    showToast("Por favor, ingrese el nombre del chofer / operador");
+                    return;
+                }
+                if (!equipo) {
+                    showToast("Por favor, seleccione un equipo");
+                    return;
+                }
+
+                const gasoilLts = document.getElementById('gasoil-litros').value || 0;
+                const cisternaLts = esAbast ? (document.getElementById('cisterna-litros').value || 0) : 0;
+                let detalleTextoReporte = "";
+
+                if (subcategoria === "Camioneta" || categoria === "Livianos") {
+                    const kmIniVal = kmInicialInput.value !== "" ? parseFloat(kmInicialInput.value) : null;
+                    const kmFinVal = kmFinalInput.value !== "" ? parseFloat(kmFinalInput.value) : null;
+
+                    if (kmIniVal !== null && kmFinVal !== null && kmFinVal < kmIniVal) {
+                        showToast("El Km Final no puede ser menor al Km Inicial");
+                        return;
+                    }
+
+                    const kmInicialStr = kmIniVal !== null ? kmIniVal : 0;
+                    const kmFinalStr = kmFinVal !== null ? kmFinVal : 0;
+                    const kmRecorridos = calcularKmRecorridos();
+                    const comentarios = document.getElementById('camioneta-comentarios').value.trim() || "Sin comentarios";
+
+                    let entregasValidas = [];
+                    if (esAbast) {
+                        document.querySelectorAll('.reparto-item').forEach(r => {
+                            const rec = r.querySelector('.reparto-receptor').value;
+                            const lt = r.querySelector('.reparto-litros').value;
+                            if (rec || (lt && parseFloat(lt) > 0)) {
+                                entregasValidas.push({
+                                    receptor: rec || "Equipo sin especificar",
+                                    litros: lt || 0
+                                });
+                            }
+                        });
+                    }
+
+                    filasPayload.push({
+                        fecha: fechaStr,
+                        turno: "-",
+                        operador: operador,
+                        categoria: categoria,
+                        equipo: equipo,
+                        frente: 'CAMIONETA',
+                        kmInicial: kmInicialStr,
+                        kmFinal: kmFinalStr,
+                        kmRecorridos: kmRecorridos,
+                        comentarios: comentarios,
+                        combustibleCisterna: cisternaLts,
+                        repartos: entregasValidas,
+                        gasoil: gasoilLts,
+                        detencion: tieneDetencion ? 'SI' : 'NO',
+                        detencionMotivo: detencionMotivo,
+                        detencionObservacion: detencionObservacion
+                    });
+
+                    detalleTextoReporte = `🚗 Kilometraje: Inicial ${kmInicialStr} Km → Final ${kmFinalStr} Km (Recorridos: ${kmRecorridos} Km)\n📝 Actividad / Comentarios: ${comentarios}`;
+                    if (esAbast) {
+                        detalleTextoReporte += `\n🛢️ Ingreso Tanque Abastecimiento: ${cisternaLts} Lts`;
+                        if (entregasValidas.length > 0) {
+                            detalleTextoReporte += `\n⛽ Entregas de Combustible (${entregasValidas.length}):`;
+                            entregasValidas.forEach(ent => {
+                                detalleTextoReporte += `\n   • ${ent.receptor}: ${ent.litros} Lts`;
+                            });
+                        }
+                    }
+                } else {
+                    const horoIniVal = horoInicialInput.value !== "" ? parseFloat(horoInicialInput.value) : null;
+                    const horoFinVal = horoFinalInput.value !== "" ? parseFloat(horoFinalInput.value) : null;
+
+                    if (horoIniVal !== null && horoFinVal !== null && horoFinVal < horoIniVal) {
+                        showToast("El Horómetro Final no puede ser menor al Horómetro Inicial");
+                        return;
+                    }
+
+                    const horoInicialStr = horoIniVal !== null ? horoIniVal.toFixed(1) : "0.0";
+                    const horoFinalStr = horoFinVal !== null ? horoFinVal.toFixed(1) : "0.0";
+                    const horasTrabajadas = calcularHorasTrabajadas().toFixed(1);
+                    const sectorTrabajo = document.getElementById('maquinaria-sector').value.trim() || "Sin sector especificado";
+                    const detalleTrabajo = document.getElementById('maquinaria-detalle').value.trim() || "Sin detalle especificado";
+
+                    filasPayload.push({
+                        fecha: fechaStr,
+                        turno: "-",
+                        operador: operador,
+                        categoria: categoria,
+                        equipo: equipo,
+                        frente: subcategoria.toUpperCase(),
+                        sector: sectorTrabajo,
+                        horometroInicial: horoInicialStr,
+                        horometroFinal: horoFinalStr,
+                        horasTrabajadas: horasTrabajadas,
+                        detalleTrabajo: detalleTrabajo,
+                        gasoil: gasoilLts,
+                        detencion: tieneDetencion ? 'SI' : 'NO',
+                        detencionMotivo: detencionMotivo,
+                        detencionObservacion: detencionObservacion
+                    });
+
+                    detalleTextoReporte = `⏱️ Horómetro: Inicial ${horoInicialStr} Hs → Final ${horoFinalStr} Hs (Trabajadas: ${horasTrabajadas} Hs)\n📍 Sector de Trabajo: ${sectorTrabajo}\n🛠️ Detalle del Trabajo: ${detalleTrabajo}`;
+                }
+
+                reporte = `📋 PARTE DIARIO DE OBRA - BSD\n`;
+                reporte += `--------------------------------------------------\n`;
+                reporte += `📅 Fecha: ${fechaStr} | 🏢 Empresa: SSR MINING\n`;
+                reporte += `👤 Chofer / Operador: ${operador}\n`;
+                reporte += `🚜 Equipo: ${equipo}\n`;
+                reporte += `--------------------------------------------------\n`;
+                reporte += `${detalleTextoReporte}\n`;
+                reporte += `⛽ Gasoil Motor Propio: ${gasoilLts} Lts\n`;
+                reporte += `⚠️ Paradas / Novedades: ${tieneDetencion ? 'SI (' + detencionMotivo + ' - ' + detencionObservacion + ')' : 'NO'}\n`;
+                reporte += `--------------------------------------------------`;
+            }
+
+            reporteTexto.innerText = reporte;
+            resultadoContainer.classList.remove('hidden');
+
+            if (GOOGLE_SCRIPT_URL && GOOGLE_SCRIPT_URL.includes('script.google.com')) {
+                btnSubmit.disabled = true;
+                btnSubmit.classList.add('opacity-50');
+                showToast("Cargando registro en Google Sheets...");
+
+                try {
+                    await fetch(GOOGLE_SCRIPT_URL, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(filasPayload)
+                    });
+                    showToast("¡Reporte cargado con éxito!");
+                } catch (err) {
+                    showToast("Reporte generado (sin conexión externa)");
+                } finally {
+                    btnSubmit.disabled = false;
+                    btnSubmit.classList.remove('opacity-50');
+                }
+            }
+
+            resultadoContainer.scrollIntoView({ behavior: 'smooth' });
+        });
+
+        // Copiar Reporte
+        document.getElementById('btn-copiar').addEventListener('click', function() {
+            const textarea = document.createElement('textarea');
+            textarea.value = reporteTexto.innerText;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast("Reporte copiado al portapapeles");
+        });
+
+        // Descargar CSV
+        document.getElementById('btn-csv').addEventListener('click', function() {
+            const fechaStr = new Date().toISOString().split('T')[0];
+            let csvContent = "data:text/csv;charset=utf-8,";
+            let nombreArchivo = `Parte_Diario_${fechaStr}.csv`;
+
+            if (modoActual === 'PERSONAL') {
+                const rol = personalRolSelect.value || "Personal";
+                const nombre = personalNombreAuto.value || "SinNombre";
+                const sector = document.getElementById('personal-sector').value.trim() || "-";
+                const empresa = document.getElementById('personal-empresa').value.trim() || "SSR MINING";
+                const tarea = (document.getElementById('personal-detalle').value.trim() || "-").replace(/"/g, '""');
+                const tiempo = calcularTiempoPersonal().texto;
+                csvContent += "Fecha,Empresa,Rol,Personal,Sector,Empezo,Termino,Tiempo_Neto,Tareas\n";
+                csvContent += `"${fechaStr}","${empresa}","${rol}","${nombre}","${sector}","${empezoInput.value}","${terminoInput.value}","${tiempo}","${tarea}"\n`;
+                nombreArchivo = `Parte_Personal_${fechaStr}_${rol}.csv`;
+            } else {
+                const operador = operadorInput.value.trim() || "SinOperador";
+                const equipo = equipoSelect.value || "SinEquipo";
+                const gasoilLts = document.getElementById('gasoil-litros').value || 0;
+                const detalle = (document.getElementById('camioneta-comentarios').value.trim() || document.getElementById('maquinaria-detalle').value.trim() || "-").replace(/"/g, '""');
+                csvContent += "Fecha,Empresa,Operador,Equipo,Detalle,Gasoil_Lts\n";
+                csvContent += `"${fechaStr}","SSR MINING","${operador}","${equipo}","${detalle}",${gasoilLts}\n`;
+                nombreArchivo = `Parte_Equipo_${fechaStr}_${operador.replace(/\s+/g, '_')}.csv`;
+            }
+
+            const link = document.createElement("a");
+            link.setAttribute("href", encodeURI(csvContent));
+            link.setAttribute("download", nombreArchivo);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast("Archivo CSV descargado");
+        });
+
+        // Limpiar Formulario
+        document.getElementById('btn-limpiar').addEventListener('click', function() {
+            form.reset();
+            document.getElementById('personal-empresa').value = "SSR MINING";
+            kmRecorridosInput.value = "0";
+            horasTrabajadasInput.value = "0.0";
+            tiempoInput.value = "9 hs 00 min";
+            personalNombreAuto.value = "";
+            subcategoriaSelect.disabled = true;
+            subcategoriaSelect.innerHTML = '<option value="">Primero seleccione categoría...</option>';
+            equipoSelect.disabled = true;
+            equipoSelect.innerHTML = '<option value="">Primero seleccione tipo...</option>';
+            document.getElementById('repartos-lista').innerHTML = '';
+            document.getElementById('panel-reparto-combustible').classList.add('hidden');
+            document.getElementById('container-cisterna-carga').classList.add('hidden');
+            panelDetencion.classList.add('hidden');
+            containerOtro.classList.add('hidden');
+            resultadoContainer.classList.add('hidden');
+            cambiarModo(modoActual);
+            showToast("Formulario reajustado");
+        });
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').innerText = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
