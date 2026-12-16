@@ -263,15 +263,15 @@
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/70">
                             <div>
                                 <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Empezó (Hora : Min)</label>
-                                <input type="time" id="personal-empezo" value="08:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                <input type="time" id="personal-empezo" value="07:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Terminó (Hora : Min)</label>
-                                <input type="time" id="personal-termino" value="18:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                                <input type="time" id="personal-termino" value="19:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Tiempo Total (-1h Almuerzo)</label>
-                                <input type="text" id="personal-tiempo" readonly value="9 hs 00 min" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-2.5 text-emerald-400 font-bold cursor-not-allowed">
+                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Tiempo Total (-1h Almuerzo 12-13)</label>
+                                <input type="text" id="personal-tiempo" readonly value="11 hs 00 min" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-2.5 text-emerald-400 font-bold cursor-not-allowed">
                             </div>
                         </div>
 
@@ -556,7 +556,7 @@
             }
         }
 
-        // Cálculo automático de Tiempo Trabajado (Personal) descontando 1 hora de almuerzo
+        // Cálculo automático de Tiempo Trabajado (Personal) descontando 1 hora de almuerzo (12 a 13)
         const empezoInput = document.getElementById('personal-empezo');
         const terminoInput = document.getElementById('personal-termino');
         const tiempoInput = document.getElementById('personal-tiempo');
@@ -838,13 +838,13 @@
                     return;
                 }
 
-                const [empHs, empMin] = (empezoInput.value || "08:00").split(':');
-                const [terHs, terMin] = (terminoInput.value || "18:00").split(':');
+                const [empHs, empMin] = (empezoInput.value || "07:00").split(':');
+                const [terHs, terMin] = (terminoInput.value || "19:00").split(':');
                 const tiempoCalc = calcularTiempoPersonal();
 
                 filasPayload.push({
                     fecha: fechaStr,
-                    turno: "-",
+                    turno: "07:00 a 12:00 y 13:00 a 19:00",
                     frente: 'PERSONAL',
                     rolPersonal: rolPersonal,
                     operador: nombrePersonal,
@@ -869,7 +869,7 @@
                 reporte += `👷 Área: ${rolPersonal}\n`;
                 reporte += `👤 Personal: ${nombrePersonal}\n`;
                 reporte += `📍 Sector: ${sector} | 🏢 Empresa: ${empresa}\n`;
-                reporte += `🕒 Horario: ${empezoInput.value} a ${terminoInput.value} (${tiempoCalc.texto} netos - 1h almuerzo)\n`;
+                reporte += `🕒 Horario: ${empezoInput.value} a ${terminoInput.value} (${tiempoCalc.texto} netos - 1h almuerzo 12-13)\n`;
                 reporte += `--------------------------------------------------\n`;
                 reporte += `🛠️ Tareas Realizadas:\n${detalleTrabajo}\n`;
                 if (tieneDetencion) {
@@ -929,7 +929,7 @@
 
                     filasPayload.push({
                         fecha: fechaStr,
-                        turno: "-",
+                        turno: "07:00 a 12:00 y 13:00 a 19:00",
                         operador: operador,
                         categoria: categoria,
                         equipo: equipo,
@@ -973,7 +973,7 @@
 
                     filasPayload.push({
                         fecha: fechaStr,
-                        turno: "-",
+                        turno: "07:00 a 12:00 y 13:00 a 19:00",
                         operador: operador,
                         categoria: categoria,
                         equipo: equipo,
@@ -1081,9 +1081,11 @@
         document.getElementById('btn-limpiar').addEventListener('click', function() {
             form.reset();
             document.getElementById('personal-empresa').value = "SSR MINING";
+            document.getElementById('personal-empezo').value = "07:00";
+            document.getElementById('personal-termino').value = "19:00";
             kmRecorridosInput.value = "0";
             horasTrabajadasInput.value = "0.0";
-            tiempoInput.value = "9 hs 00 min";
+            tiempoInput.value = "11 hs 00 min";
             personalNombreAuto.value = "";
             subcategoriaSelect.disabled = true;
             subcategoriaSelect.innerHTML = '<option value="">Primero seleccione categoría...</option>';
