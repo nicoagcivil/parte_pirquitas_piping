@@ -85,24 +85,24 @@
                 <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
                 <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
                     <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">1</span>
-                    Tipo de Parte Diario (Máquinas o Personal)
+                    Tipo de Parte Diario (Máquinas / Vehículos o Personal)
                 </h2>
 
                 <!-- Selector Rápido: Máquina vs Personal -->
                 <div class="grid grid-cols-2 gap-3 mb-5">
                     <button type="button" id="btn-modo-maquina" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg">
-                        🚜 Máquinas / Camionetas
+                        🚜 Máquinas / Camionetas / Camión
                     </button>
                     <button type="button" id="btn-modo-personal" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500">
                         👷 Personal de Obra
                     </button>
                 </div>
 
-                <!-- BLOQUE A: SELECCIÓN DE MÁQUINAS / CAMIONETAS -->
+                <!-- BLOQUE A: SELECCIÓN DE MÁQUINAS / CAMIONETAS / CAMIÓN -->
                 <div id="bloque-identificacion-maquina" class="grid grid-cols-1 md:grid-cols-3 gap-5 fade-in">
                     <div class="md:col-span-3">
                         <label class="block text-sm font-medium text-slate-300 mb-1.5">Nombre y Apellido del Chofer / Operador</label>
-                        <input type="text" id="operador-input" placeholder="Ej: Juan Pérez" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                        <input type="text" id="operador-input" placeholder="Ej: Flores Villegas Ramon" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                     </div>
 
                     <div>
@@ -110,6 +110,7 @@
                         <select id="categoria-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                             <option value="">Seleccione categoría...</option>
                             <option value="Livianos">Vehículos Livianos (Camionetas)</option>
+                            <option value="Transporte">Transporte / Camión y Semi</option>
                             <option value="Maquinaria">Maquinaria Vial (Cargadora / Retropala)</option>
                         </select>
                     </div>
@@ -135,7 +136,7 @@
                         <label class="block text-sm font-medium text-slate-300 mb-1.5">1. Área / Rol del Personal</label>
                         <select id="personal-rol-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                             <option value="">Seleccione área / rol...</option>
-                            <option value="Ayudantes">Ayudantes (Grupo completo)</option>
+                            <option value="Ayudantes">Ayudantes</option>
                             <option value="Prevencionista">Prevencionista</option>
                             <option value="Supervisor">Supervisor</option>
                         </select>
@@ -162,7 +163,7 @@
                         ⚠️ Seleccione un equipo o rol de personal en el Punto 1 para desplegar los campos correspondientes.
                     </div>
 
-                    <!-- Panel Camionetas -->
+                    <!-- Panel Camionetas / Camión Semi -->
                     <div id="panel-camioneta" class="sec-panel hidden space-y-5 fade-in">
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <div>
@@ -190,7 +191,7 @@
 
                         <div>
                             <label class="block text-sm font-medium text-slate-300 mb-1.5">Actividad / Comentarios de la Jornada</label>
-                            <input type="text" id="camioneta-comentarios" placeholder="Ej: Transporte de personal, recorrida de obra, etc." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
+                            <input type="text" id="camioneta-comentarios" placeholder="Ej: Transporte de personal, traslado de carga, recorrida de obra, etc." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
                         </div>
 
                         <!-- Sección Exclusiva Camioneta AG022VW -->
@@ -282,7 +283,7 @@
                 </div>
             </div>
 
-            <!-- PUNTO 3: Carga de Gasoil (Solo visible en modo Máquinas / Camionetas) -->
+            <!-- PUNTO 3: Carga de Gasoil (Solo visible en modo Máquinas / Camionetas / Camión) -->
             <div id="sec3-gasoil" class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
                 <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
                 <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
@@ -389,7 +390,7 @@
                     </button>
                     <button id="btn-copiar" class="flex-1 sm:flex-none bg-[#b41f25] hover:bg-[#9b1a1f] text-white font-semibold px-4 py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5 shadow">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
                         </svg>
                         Copiar Reporte
                     </button>
@@ -412,34 +413,40 @@
 
     <!-- JavaScript Logic -->
     <script>
-        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwCoT8_fsdnVE21qC3ESSu3ToNd9yzy-I6ZSLjmmYqljUrZdZeeNzF0eHKfQNRrU7Zu/exec';
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzGWSGgSHfWuyDA96JiCb4NOMFIcRVe0H1fzLzf_w-UZKf6UDcpeWPbO-t9tuvGATvmJw/exec';
 
-        // Estructura de Equipos
+        // Estructura de Equipos y Vehículos
         const equiposEstructura = {
             "Livianos": {
                 "Camioneta": [
-                    { id: "AG022VW", label: "Camioneta AG022VW (Abastecimiento / Combustible)", esAbastecimiento: true },
-                    { id: "AE784XP", label: "Camioneta AE784XP", esAbastecimiento: false }
+                    { id: "AG022VW", label: "Camioneta AG022VW (Abastecimiento / Combustible)", esAbastecimiento: true, usaKilometraje: true },
+                    { id: "AE784XP", label: "Camioneta AE784XP", esAbastecimiento: false, usaKilometraje: true }
+                ]
+            },
+            "Transporte": {
+                "Camión y Semi": [
+                    { id: "AC 844 YS / AI 394 YD", label: "Camión AC 844 YS / Semi AI 394 YD", esAbastecimiento: false, usaKilometraje: true }
                 ]
             },
             "Maquinaria": {
                 "Pala Cargadora": [
-                    { id: "Develon SD 300", label: "Cargadora Develon SD 300", esAbastecimiento: false }
+                    { id: "Develon SD 300", label: "Cargadora Develon SD 300", esAbastecimiento: false, usaKilometraje: false }
                 ],
                 "Retropala": [
-                    { id: "John Deere 310L", label: "Retropala John Deere 310L", esAbastecimiento: false }
+                    { id: "John Deere 310L", label: "Retropala John Deere 310L", esAbastecimiento: false, usaKilometraje: false }
                 ]
             }
         };
 
         // Relleno automático de Personal según el rol elegido
         const personalAsignado = {
-            "Ayudantes": "Flores Villegas Ramon, Colqui Cristian Elias, Callata Alan, Bustamante Cristian, Vargas Jose Luis, Colqui Nelson",
-            "Prevencionista": "Veronica Blanco",
-            "Supervisor": "Vera Del Valle"
+            "Ayudantes": "Flores Villegas Ramon (DNI 94352698), Vargas Jose (DNI 37508499), Callata Alan",
+            "Prevencionista": "Blanco Verónica (DNI 30635643)",
+            "Supervisor": "Pablo Tapeira"
         };
 
         const listaEquiposReceptores = [
+            "Camión AC 844 YS / Semi AI 394 YD",
             "Cargadora Develon SD 300",
             "Retropala John Deere 310L",
             "Camioneta AG022VW",
@@ -580,7 +587,7 @@
         empezoInput.addEventListener('change', calcularTiempoPersonal);
         terminoInput.addEventListener('change', calcularTiempoPersonal);
 
-        // Lógica de Selección de Máquinas / Camionetas
+        // Lógica de Selección de Máquinas / Camionetas / Camión
         categoriaSelect.addEventListener('change', function() {
             const cat = this.value;
             subcategoriaSelect.innerHTML = '<option value="">Seleccione tipo de equipo...</option>';
@@ -613,6 +620,7 @@
                     opt.value = eq.label;
                     opt.dataset.id = eq.id;
                     opt.dataset.abastecimiento = eq.esAbastecimiento ? "true" : "false";
+                    opt.dataset.kilometraje = eq.usaKilometraje ? "true" : "false";
                     opt.textContent = eq.label;
                     equipoSelect.appendChild(opt);
                 });
@@ -629,12 +637,23 @@
             return selectedOption && selectedOption.dataset.abastecimiento === "true";
         }
 
+        function usaPanelKilometraje() {
+            const selectedOption = equipoSelect.options[equipoSelect.selectedIndex];
+            if (selectedOption && selectedOption.dataset.kilometraje) {
+                return selectedOption.dataset.kilometraje === "true";
+            }
+            const cat = categoriaSelect.value;
+            const sub = subcategoriaSelect.value;
+            return sub === "Camioneta" || sub === "Camión y Semi" || cat === "Livianos" || cat === "Transporte";
+        }
+
         function configurarPunto2SegunEquipo() {
             if (modoActual !== 'MAQUINA') return;
 
             const cat = categoriaSelect.value;
             const sub = subcategoriaSelect.value;
             const esAbast = esCamionetaAbastecimiento();
+            const esKm = usaPanelKilometraje();
 
             const panelInicial = document.getElementById('panel-inicial');
             const panelCamioneta = document.getElementById('panel-camioneta');
@@ -664,7 +683,7 @@
                 return;
             }
 
-            if (sub === "Camioneta" || cat === "Livianos") {
+            if (esKm) {
                 panelCamioneta.classList.remove('hidden');
                 if (esAbast) {
                     sec2Titulo.textContent = "Recorrido, Actividad y Reparto de Combustible";
@@ -673,6 +692,10 @@
                     if (document.querySelectorAll('.reparto-item').length === 0) {
                         agregarFilaReparto();
                     }
+                } else if (sub === "Camión y Semi") {
+                    sec2Titulo.textContent = "Recorrido y Actividad de Camión y Semi";
+                    inputComentarios.placeholder = "Ej: Transporte de materiales, traslado de equipo, viaje a obra, etc.";
+                    panelReparto.classList.add('hidden');
                 } else {
                     sec2Titulo.textContent = "Recorrido y Actividad de Camioneta";
                     inputComentarios.placeholder = "Ej: Transporte de personal, recorrida de obra, etc.";
@@ -854,13 +877,14 @@
                 }
                 reporte += `--------------------------------------------------`;
             }
-            // RAMA 2: ENVÍO DE MÁQUINAS / CAMIONETAS
+            // RAMA 2: ENVÍO DE MÁQUINAS / CAMIONETAS / CAMIÓN
             else {
                 const operador = operadorInput.value.trim();
                 const categoria = categoriaSelect.value;
                 const subcategoria = subcategoriaSelect.value;
                 const equipo = equipoSelect.value;
                 const esAbast = esCamionetaAbastecimiento();
+                const esKm = usaPanelKilometraje();
 
                 if (!operador) {
                     showToast("Por favor, ingrese el nombre del chofer / operador");
@@ -875,7 +899,7 @@
                 const cisternaLts = esAbast ? (document.getElementById('cisterna-litros').value || 0) : 0;
                 let detalleTextoReporte = "";
 
-                if (subcategoria === "Camioneta" || categoria === "Livianos") {
+                if (esKm) {
                     const kmIniVal = kmInicialInput.value !== "" ? parseFloat(kmInicialInput.value) : null;
                     const kmFinVal = kmFinalInput.value !== "" ? parseFloat(kmFinalInput.value) : null;
 
@@ -909,7 +933,7 @@
                         operador: operador,
                         categoria: categoria,
                         equipo: equipo,
-                        frente: 'CAMIONETA',
+                        frente: subcategoria.toUpperCase(),
                         kmInicial: kmInicialStr,
                         kmFinal: kmFinalStr,
                         kmRecorridos: kmRecorridos,
