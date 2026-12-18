@@ -444,11 +444,12 @@
         };
 
         // Relleno automático de Personal según el rol elegido
+// 1. Unificar Supervisor
         const personalAsignado = {
             "Ayudantes": "Flores Villegas Ramon, Vargas Jose, Callata Alan",
             "Cañistas": "Mamani Aldo, Escobar Jorge",
             "Prevencionista": "Blanco Verónica",
-            "Supervisor": "Pablo Tapeira"
+            "Supervisor": "Tapeira Pablo"
         };
 
         const listaEquiposReceptores = [
@@ -925,7 +926,8 @@
                 const operador = operadorInput.value.trim();
                 const categoria = categoriaSelect.value;
                 const subcategoria = subcategoriaSelect.value;
-                const equipo = equipoSelect.value;
+                const selectedEquipoOpt = equipoSelect.options[equipoSelect.selectedIndex];
+                const equipoId = (selectedEquipoOpt && selectedEquipoOpt.dataset.id) ? selectedEquipoOpt.dataset.id : equipo;
                 const esAbast = esCamionetaAbastecimiento();
                 const esKm = usaPanelKilometraje();
 
@@ -976,6 +978,7 @@
                         operador: operador,
                         categoria: categoria,
                         equipo: equipo,
+                        equipoId: equipoId,
                         frente: subcategoria.toUpperCase(),
                         kmInicial: kmInicialStr,
                         kmFinal: kmFinalStr,
@@ -1020,6 +1023,7 @@
                         operador: operador,
                         categoria: categoria,
                         equipo: equipo,
+                        equipoId: equipoId,
                         frente: subcategoria.toUpperCase(),
                         sector: sectorTrabajo,
                         horometroInicial: horoInicialStr,
