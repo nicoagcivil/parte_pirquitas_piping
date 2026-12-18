@@ -1,1116 +1,1051 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Planilla Diaria de Obra - Control de Equipos y Personal BSD</title>
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        brand: {
-                            50: '#fdf2f2',
-                            100: '#fde4e4',
-                            500: '#b41f25',
-                            600: '#9b1a1f',
-                            700: '#7e1318',
-                        }
-                    }
-                }
-            }
+/**
+ * SCRIPT COMPLETO - RECEPCIÓN (doPost) + COMPILACIÓN / LECTURA / PDF
+ * - Camión y Semi se guarda y lee desde _Base_Maquinas y se muestra en la hoja "Semi"
+ * - Jornada estándar de toda la gente y equipos: 07:00 a 12:00 y 13:00 a 19:00 (11 hs netas)
+ * - Incluye Cañistas (Mamani Aldo, Escobar Jorge) en HOJAS_PARTES y compilación
+ * - Incluye corregirFormulasHojaSemi() para limpiar referencias a Retropala / 310L en "Semi"
+ */
+
+const HOJAS_PARTES = [
+  { nombre: 'Reporte_Cliente', tipo: 'CLIENTE', celdaFecha: 'F4', landscape: true },
+  { nombre: 'Semi', tipo: 'EQUIPO', celdaFecha: 'G4', landscape: false },
+  { nombre: 'Retropala', tipo: 'EQUIPO', celdaFecha: 'G4', landscape: false },
+  { nombre: 'Camioneta AG022VW', tipo: 'EQUIPO', celdaFecha: 'G4', landscape: false },
+  { nombre: 'Camioneta AE784XP', tipo: 'EQUIPO', celdaFecha: 'G4', landscape: false },
+  { nombre: 'Ayudantes', tipo: 'PERSONAL', celdaFecha: 'I6', landscape: false },
+  { nombre: 'Cañistas', tipo: 'PERSONAL', celdaFecha: 'I6', landscape: false },
+  { nombre: 'Prevencionista', tipo: 'PERSONAL', celdaFecha: 'I6', landscape: false },
+  { nombre: 'Supervisor', tipo: 'PERSONAL', celdaFecha: 'I6', landscape: false }
+];
+
+const FECHA_INICIO_OBRA = new Date(2026, 10, 5); // 05/11/2026 = Parte 001
+const HORARIO_TURNO_TEXTO = '07:00 a 12:00 y 13:00 a 19:00';
+const HORAS_JORNADA_ESTANDAR = 11; // 07:00 a 19:00 (12 hs) - 1h almuerzo (12:00 a 13:00) = 11 hs netas
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('🖨️ Imprimir Partes BSD')
+    .addItem('Imprimir SOLO Reporte Cliente (PDF)', 'exportarSoloReporteClientePDF')
+    .addSeparator()
+    .addItem('Imprimir Todos los Partes de la Fecha B3 (PDF)', 'exportarTodosLosPartesConsultaPDF')
+    .addSeparator()
+    .addToUi();
+}
+
+function doGet(e) {
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'ok', message: 'WebApp Planilla BSD activo' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * CORRIGE SOLO FÓRMULAS CON REFERENCIAS A RETROPALA / 310L EN "Semi"
+ * SIN PISAR CELDAS DE MANTENIMIENTO NI DATOS CRUZADOS
+ */
+function corregirFormulasHojaSemi() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const shSemi = ss.getSheetByName('Semi');
+  if (!shSemi) {
+    SpreadsheetApp.getUi().alert('⚠️ No se encontró la hoja "Semi".');
+    return;
+  }
+
+  const lastRow = Math.max(shSemi.getLastRow(), 30);
+  const lastCol = Math.max(shSemi.getLastColumn(), 12);
+  const range = shSemi.getRange(1, 1, lastRow, lastCol);
+  const formulas = range.getFormulas();
+
+  let formulasCorregidas = 0;
+
+  for (let r = 0; r < lastRow; r++) {
+    for (let c = 0; c < lastCol; c++) {
+      const f = formulas[r][c];
+      if (f && /retropala|310l|john\s*deere|cargadora|develon/i.test(f)) {
+        const nuevaFormula = f
+          .replace(/'?Retropala'?!/gi, '')
+          .replace(/'?Cargadora'?!/gi, '')
+          .replace(/310L/gi, 'Semi')
+          .replace(/John Deere/gi, 'Camión / Semi')
+          .replace(/Retropala/gi, 'Semi')
+          .replace(/Cargadora/gi, 'Semi');
+
+        if (/^[=+\-*/\s(]*$/.test(nuevaFormula.replace(/^=/, ''))) {
+          shSemi.getRange(r + 1, c + 1).clearContent();
+        } else {
+          shSemi.getRange(r + 1, c + 1).setFormula(nuevaFormula);
         }
-    </script>
-    <!-- Google Fonts Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; }
-        .fade-in {
-            animation: fadeIn 0.25s ease-in-out;
+        formulasCorregidas++;
+      }
+    }
+  }
+
+  let fechaRef = shSemi.getRange('G4').getValue();
+  if (!fechaRef) {
+    const shPortada = ss.getSheetByName('Imprimir_Partes');
+    if (shPortada) fechaRef = shPortada.getRange('B3').getValue();
+  }
+  if (fechaRef) {
+    poblarHojaSemi(fechaRef);
+  }
+
+  SpreadsheetApp.flush();
+  SpreadsheetApp.getUi().alert(
+    `✅ Fórmulas de "Semi" revisadas (${formulasCorregidas} corregidas) y datos reubicados.`
+  );
+}
+
+/**
+ * RECIBE EL JSON ENVIADO POR EL FORMULARIO Y LO GUARDA EN LAS HOJAS _Base_*
+ * - Camión y Semi va a _Base_Maquinas
+ */
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const rawBody = (e && e.postData && e.postData.contents) ? e.postData.contents : '[]';
+    const parsed = JSON.parse(rawBody);
+    const filas = Array.isArray(parsed) ? parsed : [parsed];
+
+    let fechaParaActualizar = null;
+
+    filas.forEach((item) => {
+      if (!item) return;
+
+      const fecha = item.fecha || Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'dd/MM/yyyy');
+      if (!fechaParaActualizar) fechaParaActualizar = fecha;
+
+      const frente = String(item.frente || '').trim().toUpperCase();
+      const equipoTexto = String(item.equipo || '').trim();
+      const esCamionSemi = frente.includes('CAMION') || frente.includes('SEMI') || /camion|semi|844|394/i.test(equipoTexto);
+
+      // 1. REGISTRO DE PERSONAL
+      if (frente === 'PERSONAL') {
+        const shPers = obtenerOCrearHojaBase(ss, '_Base_Personal', [
+          'Fecha', 'Turno', 'Rol', 'Personal', 'Sector', 'Maq_OT',
+          'Detalle_Trabajo', 'Empresa', 'Empezo_Hs', 'Empezo_Min',
+          'Termino_Hs', 'Termino_Min', 'Tiempo_Total', 'Observaciones',
+          'Detencion', 'Detencion_Motivo', 'Detencion_Observacion'
+        ]);
+
+        const empHs = (item.empezoHs !== undefined && item.empezoHs !== '') ? Number(item.empezoHs) : 7;
+        const empMin = (item.empezoMin !== undefined && item.empezoMin !== '') ? Number(item.empezoMin) : 0;
+        const terHs = (item.terminoHs !== undefined && item.terminoHs !== '') ? Number(item.terminoHs) : 19;
+        const terMin = (item.terminoMin !== undefined && item.terminoMin !== '') ? Number(item.terminoMin) : 0;
+        const tiempoTotal = item.tiempoTotal || calcularTiempoTurno(empHs, empMin, terHs, terMin);
+
+        shPers.appendRow([
+          fecha,
+          item.turno || HORARIO_TURNO_TEXTO,
+          item.rolPersonal || 'Personal',
+          item.operador || '',
+          item.sector || 'Obra General',
+          item.maqOt || '-',
+          item.detalleTrabajo || '',
+          item.empresa || 'SSR MINING',
+          empHs,
+          empMin,
+          terHs,
+          terMin,
+          tiempoTotal,
+          item.observaciones || '-',
+          item.detencion || 'NO',
+          item.detencionMotivo || '-',
+          item.detencionObservacion || '-'
+        ]);
+      }
+      // 2. REGISTRO DE CAMIONETA LIVIANA (AG022VW / AE784XP) -> _Base_Camionetas
+      else if (frente === 'CAMIONETA' && !esCamionSemi) {
+        const shCam = obtenerOCrearHojaBase(ss, '_Base_Camionetas', [
+          'Fecha', 'Turno', 'Chofer', 'Equipo', 'Categoria', 'Km_Inicial',
+          'Km_Final', 'Km_Recorridos', 'Actividad', 'Detencion',
+          'Detencion_Motivo', 'Detencion_Observacion', 'Gasoil_Motor_Lts',
+          'Cisterna_Ingreso_Lts', 'Repartos_JSON'
+        ]);
+
+        const repartosTexto = Array.isArray(item.repartos) && item.repartos.length > 0
+          ? item.repartos.map(r => `${r.receptor}: ${r.litros} Lts`).join(' | ')
+          : '';
+
+        const actividadCompleta = repartosTexto
+          ? `${item.comentarios || 'Abastecimiento'} [Repartos: ${repartosTexto}]`
+          : (item.comentarios || 'Sin comentarios');
+
+        shCam.appendRow([
+          fecha,
+          item.turno || HORARIO_TURNO_TEXTO,
+          item.operador || '',
+          equipoTexto,
+          item.categoria || 'Livianos',
+          Number(item.kmInicial) || 0,
+          Number(item.kmFinal) || 0,
+          Number(item.kmRecorridos) || 0,
+          actividadCompleta,
+          item.detencion || 'NO',
+          item.detencionMotivo || '-',
+          item.detencionObservacion || '-',
+          Number(item.gasoil) || 0,
+          Number(item.combustibleCisterna) || 0,
+          JSON.stringify(item.repartos || [])
+        ]);
+      }
+      // 3. REGISTRO DE MAQUINARIA VIAL Y CAMIÓN SEMI -> _Base_Maquinas
+      else {
+        const shMaq = obtenerOCrearHojaBase(ss, '_Base_Maquinas', [
+          'Fecha', 'Turno', 'Operador', 'Equipo', 'Categoria', 'Horo_Inicial',
+          'Horo_Final', 'Horas_Trabajadas', 'Sector', 'Detalle_Trabajo',
+          'Detencion', 'Detencion_Motivo', 'Detencion_Observacion', 'Gasoil_Lts',
+          'Km_Inicial', 'Km_Final', 'Km_Recorridos'
+        ]);
+
+        const horasTrabajadas = Number(item.horasTrabajadas) || HORAS_JORNADA_ESTANDAR;
+        const detalleTrabajo = esCamionSemi
+          ? (item.detalleTrabajo || item.comentarios || 'Sin detalle especificado')
+          : (item.detalleTrabajo || '');
+
+        shMaq.appendRow([
+          fecha,
+          item.turno || HORARIO_TURNO_TEXTO,
+          item.operador || '',
+          equipoTexto || (esCamionSemi ? 'Camión AC 844 YS / Semi AI 394 YD' : ''),
+          item.categoria || (esCamionSemi ? 'Transporte' : 'Maquinaria'),
+          Number(item.horometroInicial) || 0,
+          Number(item.horometroFinal) || 0,
+          horasTrabajadas,
+          item.sector || (esCamionSemi ? 'Transporte / Traslado' : 'Sin sector'),
+          detalleTrabajo,
+          item.detencion || 'NO',
+          item.detencionMotivo || '-',
+          item.detencionObservacion || '-',
+          Number(item.gasoil) || 0,
+          Number(item.kmInicial) || 0,
+          Number(item.kmFinal) || 0,
+          Number(item.kmRecorridos) || 0
+        ]);
+      }
+    });
+
+    if (fechaParaActualizar) {
+      poblarReporteCliente(fechaParaActualizar);
+      poblarHojaSemi(fechaParaActualizar);
+    }
+
+    SpreadsheetApp.flush();
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'success', rows: filas.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function calcularTiempoTurno(empHs, empMin, terHs, terMin) {
+  const inicioMin = (Number(empHs) || 7) * 60 + (Number(empMin) || 0);
+  let finMin = (Number(terHs) || 19) * 60 + (Number(terMin) || 0);
+  if (finMin < inicioMin) finMin += 24 * 60;
+  let diff = finMin - inicioMin;
+
+  // Descuenta 1 hora de almuerzo (12:00 a 13:00) si cubre esa franja
+  const almuerzoInicio = 12 * 60;
+  const almuerzoFin = 13 * 60;
+  if (inicioMin <= almuerzoInicio && finMin >= almuerzoFin) {
+    diff -= 60;
+  }
+  if (diff < 0) diff = 0;
+
+  const hs = Math.floor(diff / 60);
+  const min = diff % 60;
+  return `${hs} hs ${String(min).padStart(2, '0')} min`;
+}
+
+function obtenerOCrearHojaBase(ss, nombre, encabezados) {
+  let sh = ss.getSheetByName(nombre);
+  if (!sh) {
+    sh = ss.insertSheet(nombre);
+    sh.appendRow(encabezados);
+  } else if (sh.getLastRow() === 0) {
+    sh.appendRow(encabezados);
+  }
+  return sh;
+}
+
+function convertirAFechaLocal(val, tz) {
+  if (val instanceof Date) return val;
+  const s = String(val || '').trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return s;
+}
+
+/**
+ * PUEBLA LA HOJA "Semi" DESDE _Base_Maquinas SIN CRUZAR HORARIOS NI COMBUSTIBLE
+ */
+function poblarHojaSemi(fechaObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone();
+  const sh = ss.getSheetByName('Semi');
+  if (!sh || !fechaObj) return;
+
+  const normalizarFechaStr = (val) => {
+    if (val instanceof Date) return Utilities.formatDate(val, tz, 'dd/MM/yyyy');
+    const s = String(val).trim();
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') + '/' + m[3];
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    return s;
+  };
+
+  const fechaTargetStr = normalizarFechaStr(fechaObj);
+  const fechaCelda = convertirAFechaLocal(fechaObj, tz);
+  sh.getRange('G4').setValue(fechaCelda);
+
+  let chofer = '';
+  let equipoNombre = 'Camión AC 844 YS / Semi AI 394 YD';
+  let horasTrabajadas = 0;
+  let actividad = '';
+  let detencion = 'NO';
+  let detencionMotivo = '-';
+  let detencionObs = '-';
+
+  const baseMaq = ss.getSheetByName('_Base_Maquinas');
+  if (baseMaq && baseMaq.getLastRow() >= 2) {
+    const dataMaq = baseMaq.getDataRange().getValues();
+    for (let r = 1; r < dataMaq.length; r++) {
+      if (normalizarFechaStr(dataMaq[r][0]) !== fechaTargetStr) continue;
+      const eqRaw = String(dataMaq[r][3] || '').trim();
+      if (/semi|camion|844|394/i.test(eqRaw)) {
+        chofer = String(dataMaq[r][2] || '').trim() || chofer;
+        equipoNombre = eqRaw || equipoNombre;
+        horasTrabajadas = Number(dataMaq[r][7]) || HORAS_JORNADA_ESTANDAR;
+        actividad = String(dataMaq[r][9] || '').trim();
+        detencion = String(dataMaq[r][10] || 'NO').trim();
+        detencionMotivo = String(dataMaq[r][11] || '-').trim();
+        detencionObs = String(dataMaq[r][12] || '-').trim();
+      }
+    }
+  }
+
+  // Limpiar posibles valores cruzados previos en celdas de horarios/parada de Semi (sin tocar Combustible)
+  ['B12', 'C12', 'D12', 'B13', 'C13', 'D13', 'C14', 'D14'].forEach(celda => {
+    const rng = sh.getRange(celda);
+    if (!rng.getFormula()) rng.clearContent();
+  });
+
+  sh.getRange('G7').setValue(equipoNombre);
+  if (chofer && !sh.getRange('G8').getFormula()) {
+    sh.getRange('G8').setValue(chofer);
+  }
+
+  // Horarios (07:00 a 12:00 mañana = 5 hs; 13:00 a 19:00 tarde = 6 hs -> Total 11.0 hs netas)
+  if (horasTrabajadas > 0) {
+    sh.getRange('B12').setValue('07:00');
+    sh.getRange('C12').setValue('12:00');
+    sh.getRange('D12').setValue(5.0);
+
+    sh.getRange('B13').setValue('13:00');
+    sh.getRange('C13').setValue('19:00');
+    sh.getRange('D13').setValue(6.0);
+  }
+
+  if (!sh.getRange('D15').getFormula()) {
+    sh.getRange('D15').setValue(Number(horasTrabajadas.toFixed(1)));
+  }
+
+  sh.getRange('C17').setValue(
+    String(detencion).toUpperCase() === 'SI'
+      ? `SI - ${detencionMotivo}: ${detencionObs}`
+      : 'Sin paradas registradas'
+  );
+  sh.getRange('D20').setValue(actividad || 'Sin registros para esta fecha.');
+
+  SpreadsheetApp.flush();
+}
+
+function cargarFechaEnHojaSemi() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName('Semi');
+  if (!sh) return;
+  const fechaSeleccionada = sh.getRange('G4').getValue();
+  if (!fechaSeleccionada) {
+    SpreadsheetApp.getUi().alert('⚠️ Ingresá o seleccioná una fecha en G4 de la hoja Semi.');
+    return;
+  }
+  poblarHojaSemi(fechaSeleccionada);
+}
+
+/**
+ * SINTETIZA Y DEDUPLICA LOS REPORTES DE TODOS LOS ROLES Y EQUIPOS
+ */
+function generarResumenNoRedundante(bloques) {
+  const categorias = [
+    { titulo: '• Movimiento de Suelo y Equipos:', items: [] },
+    { titulo: '• Obra Civil, Gaviones y Apoyo:', items: [] },
+    { titulo: '• Seguridad e Higiene (HSE):', items: [] },
+    { titulo: '• Logística y Traslados:', items: [] }
+  ];
+
+  const normalizar = (str) => str.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+
+  const esRepetido = (nuevaFrase, existentes) => {
+    const palabrasA = new Set(normalizar(nuevaFrase).split(' ').filter(w => w.length > 3));
+    if (palabrasA.size === 0) return true;
+
+    for (const ex of existentes) {
+      const palabrasB = new Set(normalizar(ex).split(' ').filter(w => w.length > 3));
+      if (palabrasB.size === 0) continue;
+
+      let interseccion = 0;
+      palabrasA.forEach(p => { if (palabrasB.has(p)) interseccion++; });
+      const union = new Set([...palabrasA, ...palabrasB]).size;
+      const similitud = interseccion / union;
+
+      if (similitud >= 0.55 || normalizar(ex).includes(normalizar(nuevaFrase)) || normalizar(nuevaFrase).includes(normalizar(ex))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const todasLasFrases = [];
+
+  bloques.forEach(b => {
+    let limpio = String(b.texto || '')
+      .replace(/^tarea\s*:\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!limpio || limpio === '-' || limpio.toLowerCase().includes('sin registros')) return;
+
+    const oraciones = limpio.split(/(?<=[.;])\s+|\n+/).map(s => s.replace(/^[•\-*]\s*/, '').trim()).filter(s => s.length > 6);
+
+    oraciones.forEach(oracion => {
+      let fraseFormateada = oracion.charAt(0).toUpperCase() + oracion.slice(1);
+      if (!/[.!?]$/.test(fraseFormateada)) fraseFormateada += '.';
+
+      if (!esRepetido(fraseFormateada, todasLasFrases)) {
+        todasLasFrases.push(fraseFormateada);
+
+        const norm = normalizar(fraseFormateada);
+        if (b.origen === 'SEGURIDAD' || /(ats|take two|induccion|tormenta|resguardo|epp|check list|senalizacion|demarcacion|seguridad|habilitacion|inspeccion)/.test(norm)) {
+          categorias[2].items.push(fraseFormateada);
+        } else if (b.origen === 'MAQUINA' || /(cargadora|retropala|excavacion|movimiento de suelo|nivelacion|perfilado|berma|desvio|traza|carreton)/.test(norm)) {
+          categorias[0].items.push(fraseFormateada);
+        } else if (b.origen === 'CAMIONETA' || b.origen === 'CAMION' || /(camion|semi|ac 844|ai 394|traslado|escolta|movilizacion|combustible|abastecimiento|coranzuli|puesto 1|truck shop)/.test(norm)) {
+          categorias[3].items.push(fraseFormateada);
+        } else {
+          categorias[1].items.push(fraseFormateada);
         }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
+      }
+    });
+  });
+
+  const salida = [];
+  categorias.forEach(cat => {
+    if (cat.items.length > 0) {
+      salida.push(`${cat.titulo} ${cat.items.join(' ')}`);
+    }
+  });
+
+  return salida.join('\n\n');
+}
+
+/**
+ * LLENA AUTOMÁTICAMENTE LA HOJA "Reporte_Cliente" CON LOS DATOS DE LA FECHA INDICADA
+ * - Jornada estándar: 07:00 a 12:00 y 13:00 a 19:00 = 11 hs netas
+ */
+function poblarReporteCliente(fechaObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone();
+  const sh = ss.getSheetByName('Reporte_Cliente');
+  if (!sh) return;
+
+  const normalizarFechaStr = (val) => {
+    if (val instanceof Date) return Utilities.formatDate(val, tz, 'dd/MM/yyyy');
+    const s = String(val).trim();
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') + '/' + m[3];
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    return s;
+  };
+
+  const normalizarClavePersona = (str) => String(str || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(dni|cuil)\b\s*:?\s*\d+/gi, '')
+    .replace(/\b\d{7,8}\b/g, '')
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const fechaTargetStr = normalizarFechaStr(fechaObj);
+  const fechaCelda = convertirAFechaLocal(fechaObj, tz);
+  sh.getRange('C1').setValue(fechaCelda);
+
+  let numParte = '001';
+  if (fechaCelda instanceof Date) {
+    const diffDias = Math.floor((fechaCelda.getTime() - FECHA_INICIO_OBRA.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    if (diffDias > 0) {
+      numParte = String(diffDias).padStart(3, '0');
+    }
+  }
+  sh.getRange('G3').setValue(numParte);
+  sh.getRange('F4').setValue(fechaCelda);
+
+  sh.getRange('B9:E22').clearContent();
+  sh.getRange('I9').setValue('');
+  sh.getRange('B25:F29').clearContent();
+  sh.getRange('I24').setValue('');
+
+  const listaPersonal = [];
+  const bloquesActividad = [];
+  const observacionesSet = new Set();
+  let totalHH = 0;
+
+  // 1. LEER _Base_Personal (Turno 07:00 a 12:00 y 13:00 a 19:00 = 11 hs netas)
+  const basePers = ss.getSheetByName('_Base_Personal');
+  if (basePers && basePers.getLastRow() >= 2) {
+    const dataPers = basePers.getDataRange().getValues();
+    for (let r = 1; r < dataPers.length; r++) {
+      if (normalizarFechaStr(dataPers[r][0]) !== fechaTargetStr) continue;
+
+      const rol = String(dataPers[r][2]).trim();
+      const nombresRaw = String(dataPers[r][3]).trim();
+      const trabajo = String(dataPers[r][6]).trim();
+      const empHs = (dataPers[r][8] !== '' && dataPers[r][8] !== undefined) ? Number(dataPers[r][8]) : 7;
+      const empMin = Number(dataPers[r][9]) || 0;
+      const terHs = (dataPers[r][10] !== '' && dataPers[r][10] !== undefined) ? Number(dataPers[r][10]) : 19;
+      const terMin = Number(dataPers[r][11]) || 0;
+      const obs = String(dataPers[r][13]).trim();
+
+      const inicioDecimal = empHs + empMin / 60;
+      const finDecimal = terHs + terMin / 60;
+      let horasBrutas = finDecimal - inicioDecimal;
+      if (horasBrutas < 0) horasBrutas = 0;
+
+      const cruzaAlmuerzo = inicioDecimal <= 12 && finDecimal >= 13;
+      const hhPersona = horasBrutas === 0
+        ? HORAS_JORNADA_ESTANDAR
+        : (cruzaAlmuerzo && horasBrutas > HORAS_JORNADA_ESTANDAR
+            ? Math.round((horasBrutas - 1) * 10) / 10
+            : Math.round(horasBrutas * 10) / 10);
+
+      if (trabajo) {
+        const origen = rol.toLowerCase().includes('seguridad') || rol.toLowerCase().includes('prevencion')
+          ? 'SEGURIDAD'
+          : (rol.toLowerCase().includes('supervisor') ? 'SUPERVISOR' : 'PERSONAL');
+        bloquesActividad.push({ origen: origen, texto: trabajo });
+      }
+      if (obs && obs !== '-') observacionesSet.add(obs);
+
+      const personas = nombresRaw.split(',').map(n => n.trim()).filter(n => n !== '');
+      personas.forEach(persona => {
+        const clave = normalizarClavePersona(persona);
+        const yaExiste = listaPersonal.find(p => normalizarClavePersona(p.nombre) === clave);
+        if (!yaExiste && clave) {
+          listaPersonal.push({ nombre: persona, rol: rol, hh: hhPersona });
+          totalHH += hhPersona;
         }
-    </style>
-</head>
-<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col selection:bg-[#b41f25] selection:text-white">
+      });
+    }
+  }
 
-    <!-- Header / Encabezado -->
-    <header class="bg-slate-800/95 backdrop-blur-md border-b border-slate-700 shadow-lg py-3.5 px-4 sm:px-6 sticky top-0 z-50">
-        <div class="max-w-5xl mx-auto flex flex-col gap-3">
-            
-            <div class="flex items-center justify-between gap-4">
-                <!-- Logo BSD (Izquierda) -->
-                <div class="bg-white px-3 py-1.5 rounded-xl shadow-md shrink-0 flex items-center justify-center border border-slate-200 h-12 sm:h-14 min-w-[96px]">
-                    <img src="logobsd.png" alt="Logo BSD" class="max-h-9 sm:max-h-11 w-auto object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <div class="hidden items-center gap-1.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-[#b41f25]"></span>
-                        <span class="text-sm font-extrabold text-[#b41f25] tracking-wider">BSD</span>
-                    </div>
-                </div>
+  // 2. LEER _Base_Maquinas (Incluye Maquinaria Vial y Camión y Semi, 11 hs netas)
+  const listaEquipos = [];
+  const baseMaq = ss.getSheetByName('_Base_Maquinas');
+  if (baseMaq && baseMaq.getLastRow() >= 2) {
+    const dataMaq = baseMaq.getDataRange().getValues();
+    for (let r = 1; r < dataMaq.length; r++) {
+      if (normalizarFechaStr(dataMaq[r][0]) !== fechaTargetStr) continue;
 
-                <!-- Título Central -->
-                <div class="text-center flex-grow">
-                    <h1 class="text-lg sm:text-2xl font-bold tracking-tight text-white">
-                        Planilla Diaria de Obra
-                    </h1>
-                    <p class="text-xs text-slate-400 hidden sm:block">Control de Equipos, Personal, Combustible y Actividades</p>
-                </div>
+      const operador = String(dataMaq[r][2]).trim();
+      const equipoRaw = String(dataMaq[r][3]).trim();
+      const totalHsEq = Number(dataMaq[r][7]) || Number(dataMaq[r][6]) || 0;
+      const trabajo = String(dataMaq[r][9]).trim();
+      const parada = String(dataMaq[r][10]).trim().toUpperCase();
+      const detalleParada = String(dataMaq[r][12]).trim();
+      const kmRecMaq = Number(dataMaq[r][16]) || 0;
 
-                <!-- Logo Cliente SSR MINING (Derecha) -->
-                <div class="bg-white px-3 py-1.5 rounded-xl shadow-md shrink-0 flex items-center justify-center border border-slate-200 h-12 sm:h-14 min-w-[96px]">
-                    <img src="logocliente.png" alt="Logo SSR Mining" class="max-h-9 sm:max-h-11 w-auto object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                    <span class="hidden text-xs font-extrabold text-slate-800 tracking-wider">SSR MINING</span>
-                </div>
-            </div>
+      const esCamionSemiMaq = /camion|semi|844|394/i.test(equipoRaw);
+      if (trabajo) {
+        bloquesActividad.push({ origen: esCamionSemiMaq ? 'CAMION' : 'MAQUINA', texto: trabajo });
+      }
+      if (parada === 'SI' && detalleParada && detalleParada !== '-') {
+        observacionesSet.add(`${equipoRaw}: ${detalleParada}`);
+      }
 
-            <!-- Fila Inferior: Fecha -->
-            <div class="flex items-center justify-center pt-2 border-t border-slate-700/60">
-                <div id="date-display" class="bg-slate-700/60 px-4 py-1.5 rounded-xl text-xs text-slate-200 font-medium border border-slate-600 capitalize"></div>
-            </div>
+      if (operador) {
+        const claveOp = normalizarClavePersona(operador);
+        const yaExiste = listaPersonal.find(p => normalizarClavePersona(p.nombre) === claveOp);
+        if (!yaExiste && claveOp) {
+          const hhOp = HORAS_JORNADA_ESTANDAR;
+          listaPersonal.push({ nombre: operador, rol: esCamionSemiMaq ? 'Chofer' : 'Maquinista', hh: hhOp });
+          totalHH += hhOp;
+        }
+      }
 
+      let tipoEq = equipoRaw;
+      let marcaMod = equipoRaw;
+      let dominioEq = '-';
+      if (esCamionSemiMaq) {
+        tipoEq = 'Camión y Semi';
+        marcaMod = 'Camión / Semi';
+        dominioEq = 'AC 844 YS / AI 394 YD';
+      } else if (equipoRaw.toLowerCase().includes('cargadora')) {
+        tipoEq = 'Pala Cargadora';
+        marcaMod = 'Develon SD 300';
+      } else if (equipoRaw.toLowerCase().includes('retropala')) {
+        tipoEq = 'Retropala';
+        marcaMod = 'John Deere 310L';
+      }
+
+      if (totalHsEq > 0 || kmRecMaq > 0 || (trabajo && !trabajo.toLowerCase().includes('sin movimiento'))) {
+        listaEquipos.push([tipoEq, 1, marcaMod, dominioEq, operador]);
+      }
+    }
+  }
+
+  // 3. LEER _Base_Camionetas (Camionetas livianas, 11 hs netas)
+  const baseCam = ss.getSheetByName('_Base_Camionetas');
+  if (baseCam && baseCam.getLastRow() >= 2) {
+    const dataCam = baseCam.getDataRange().getValues();
+    for (let r = 1; r < dataCam.length; r++) {
+      if (normalizarFechaStr(dataCam[r][0]) !== fechaTargetStr) continue;
+
+      const chofer = String(dataCam[r][2]).trim();
+      const equipoRaw = String(dataCam[r][3]).trim();
+      const kmRec = Number(dataCam[r][7]) || Number(dataCam[r][6]) || 0;
+      const actividad = String(dataCam[r][8]).trim();
+      const parada = String(dataCam[r][9]).trim().toUpperCase();
+      const detalleParada = String(dataCam[r][11]).trim();
+
+      if (actividad && actividad.toLowerCase() !== 'transporte de personal') {
+        bloquesActividad.push({ origen: 'CAMIONETA', texto: actividad });
+      }
+      if (parada === 'SI' && detalleParada && detalleParada !== '-' && !detalleParada.toLowerCase().includes('sin observaciones')) {
+        observacionesSet.add(`${equipoRaw}: ${detalleParada}`);
+      }
+
+      if (chofer) {
+        const claveCh = normalizarClavePersona(chofer);
+        const yaExisteCh = listaPersonal.find(p => normalizarClavePersona(p.nombre) === claveCh);
+        if (!yaExisteCh && claveCh) {
+          listaPersonal.push({ nombre: chofer, rol: 'Chofer', hh: HORAS_JORNADA_ESTANDAR });
+          totalHH += HORAS_JORNADA_ESTANDAR;
+        }
+      }
+
+      let dominio = '-';
+      if (equipoRaw.includes('AG022VW')) {
+        dominio = 'AG022VW';
+      } else if (equipoRaw.includes('AE784XP')) {
+        dominio = 'AE784XP';
+      }
+
+      const estuvoInactiva = actividad.toLowerCase().includes('sin movimiento');
+      if (kmRec > 0 || !estuvoInactiva) {
+        listaEquipos.push(['Camioneta 4x4', 1, 'Pick-Up', dominio, chofer]);
+      }
+    }
+  }
+
+  // Escribir Personal (Filas 9..22)
+  listaPersonal.slice(0, 14).forEach((p, idx) => {
+    const fila = 9 + idx;
+    sh.getRange(fila, 2).setValue(p.nombre);
+    sh.getRange(fila, 3).setValue(p.rol);
+    sh.getRange(fila, 5).setValue(p.hh);
+  });
+  sh.getRange('E5').setValue('Total HH: ' + Math.round(totalHH * 10) / 10);
+
+  // Escribir Vehículos y Equipos (Filas 25..29)
+  listaEquipos.slice(0, 5).forEach((eq, idx) => {
+    const fila = 25 + idx;
+    sh.getRange(fila, 2).setValue(eq[0]);
+    sh.getRange(fila, 3).setValue(eq[1]);
+    sh.getRange(fila, 4).setValue(eq[2]);
+    sh.getRange(fila, 5).setValue(eq[3]);
+    sh.getRange(fila, 6).setValue(eq[4]);
+  });
+
+  const resumenFinal = generarResumenNoRedundante(bloquesActividad);
+  sh.getRange('I9').setValue(resumenFinal || 'Sin actividades registradas para esta fecha.');
+
+  const textoObs = Array.from(observacionesSet).join(' | ');
+  sh.getRange('I24').setValue(textoObs || 'Sin novedades.');
+
+  SpreadsheetApp.flush();
+}
+
+/**
+ * DISPARADOR AUTOMÁTICO PARA PC Y CELULAR (AL EDITAR C1, G1, J1, Semi!G4 o B3)
+ */
+function alEditarEnCelular(e) {
+  if (!e || !e.range) return;
+  const sh = e.range.getSheet();
+  const nombreHoja = sh.getName();
+  const fila = e.range.getRow();
+  const col = e.range.getColumn();
+
+  if (nombreHoja === 'Reporte_Cliente' && fila === 1) {
+    if (col === 3 || col === 4) {
+      const fecha = sh.getRange('C1').getValue();
+      if (fecha) poblarReporteCliente(fecha);
+    }
+    if (col === 7 && sh.getRange('G1').getValue() === true) {
+      sh.getRange('G1').setValue(false);
+      const fecha = sh.getRange('C1').getValue();
+      if (fecha) poblarReporteCliente(fecha);
+    }
+    if (col === 10 && sh.getRange('J1').getValue() === true) {
+      sh.getRange('J1').setValue(false);
+      exportarSoloReporteClientePDF();
+    }
+  }
+
+  if (nombreHoja === 'Semi' && fila === 4 && col === 7) {
+    const fecha = sh.getRange('G4').getValue();
+    if (fecha) poblarHojaSemi(fecha);
+  }
+
+  if (nombreHoja === 'Imprimir_Partes' && fila === 3 && col === 2) {
+    const fecha = sh.getRange('B3').getValue();
+    if (fecha) {
+      poblarReporteCliente(fecha);
+      poblarHojaSemi(fecha);
+      HOJAS_PARTES.forEach(item => {
+        if (item.nombre === 'Reporte_Cliente' || item.nombre === 'Semi') return;
+        const hojaParte = e.source.getSheetByName(item.nombre);
+        if (hojaParte) hojaParte.getRange(item.celdaFecha).setValue(fecha);
+      });
+    }
+  }
+}
+
+/**
+ * EJECUTAR UNA VEZ PARA REACTIVAR EL ACTIVADOR DE LOS CHECKBOXES Y FECHAS
+ */
+function activarModoCelular() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (t.getHandlerFunction() === 'alEditarEnCelular') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+  ScriptApp.newTrigger('alEditarEnCelular')
+    .forSpreadsheet(ss)
+    .onEdit()
+    .create();
+  SpreadsheetApp.getUi().alert('✅ Activadores restaurados: los botones de Recargar (G1), Imprimir (J1) y cambio de fecha ya funcionan.');
+}
+
+function cargarFechaEnReporteCliente() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName('Reporte_Cliente');
+  if (!sh) return;
+  const fechaSeleccionada = sh.getRange('C1').getValue();
+  if (!fechaSeleccionada) {
+    SpreadsheetApp.getUi().alert('⚠️ Haz doble clic en la celda amarilla (C1) para elegir una fecha primero.');
+    return;
+  }
+  poblarReporteCliente(fechaSeleccionada);
+}
+
+/**
+ * EXPORTA SOLO REPORTE_CLIENTE EN A4 APAISADA RESPETANDO CAMBIOS MANUALES
+ */
+function exportarSoloReporteClientePDF() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const tz = ss.getSpreadsheetTimeZone();
+  const sh = ss.getSheetByName('Reporte_Cliente');
+  if (!sh) return;
+
+  const fechaSeleccionada = sh.getRange('C1').getValue();
+  const fechaRefStr = (fechaSeleccionada instanceof Date)
+    ? Utilities.formatDate(fechaSeleccionada, tz, 'dd/MM/yyyy')
+    : String(fechaSeleccionada || 'Reporte').trim();
+
+  const todasLasHojas = ss.getSheets();
+  const estadoOriginal = {};
+  todasLasHojas.forEach(s => {
+    const nom = s.getName();
+    estadoOriginal[nom] = s.isSheetHidden();
+    if (nom === 'Reporte_Cliente') {
+      if (s.isSheetHidden()) s.showSheet();
+    } else {
+      s.hideSheet();
+    }
+  });
+
+  sh.hideRows(1, 2);
+  SpreadsheetApp.flush();
+
+  try {
+    const fechaArchivo = fechaRefStr.replace(/\//g, '-');
+    const nombrePdf = `Parte_Diario_Cliente_BSD_${fechaArchivo}.pdf`;
+
+    const urlExport = `https://docs.google.com/spreadsheets/d/${ss.getId()}/export?` +
+      'format=pdf' +
+      '&size=A4' +
+      '&portrait=false' +
+      '&fitw=true' +
+      '&sheetnames=false' +
+      '&printtitle=false' +
+      '&pagenumbers=false' +
+      '&gridlines=false' +
+      '&fzr=false' +
+      '&top_margin=0.25' +
+      '&bottom_margin=0.25' +
+      '&left_margin=0.25' +
+      '&right_margin=0.25';
+
+    const token = ScriptApp.getOAuthToken();
+    const response = UrlFetchApp.fetch(urlExport, {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+
+    const pdfBlob = response.getBlob().setName(nombrePdf);
+    const base64Pdf = Utilities.base64Encode(pdfBlob.getBytes());
+
+    const htmlModal = HtmlService.createHtmlOutput(`
+      <div style="font-family: Arial, sans-serif; padding: 14px; text-align: center;">
+        <h3 style="color: #1e293b; margin-top: 0;">✅ Parte del Cliente Listo (${fechaRefStr})</h3>
+        <p style="font-size: 13px; color: #475569;">
+          Se generó <b>${nombrePdf}</b> en formato apaisado A4 listo para firmar.
+        </p>
+        <div style="margin: 20px 0;">
+          <a id="btn-descarga-cliente" href="data:application/pdf;base64,${base64Pdf}" download="${nombrePdf}" style="background: #b41f25; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; display: inline-block;">
+            ⬇️ Descargar PDF del Cliente
+          </a>
         </div>
-    </header>
+      </div>
+      <script>
+        window.onload = function() {
+          document.getElementById('btn-descarga-cliente').click();
+        };
+      </script>
+    `).setWidth(410).setHeight(200);
 
-    <!-- Main Container -->
-    <main class="flex-grow max-w-5xl w-full mx-auto p-4 sm:p-6 md:p-8">
-        
-        <form id="obra-form" class="space-y-6">
-            
-            <!-- PUNTO 1: Selector Principal (Máquina/Vehículo vs Personal) -->
-            <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
-                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
-                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
-                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">1</span>
-                    Tipo de Parte Diario (Máquinas / Vehículos o Personal)
-                </h2>
+    ui.showModalDialog(htmlModal, 'Reporte Complementario - Cliente');
 
-                <!-- Selector Rápido: Máquina vs Personal -->
-                <div class="grid grid-cols-2 gap-3 mb-5">
-                    <button type="button" id="btn-modo-maquina" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg">
-                        🚜 Máquinas / Camionetas / Camión
-                    </button>
-                    <button type="button" id="btn-modo-personal" class="py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500">
-                        👷 Personal de Obra
-                    </button>
-                </div>
+  } finally {
+    sh.showRows(1, 2);
+    todasLasHojas.forEach(s => {
+      const nom = s.getName();
+      if (estadoOriginal[nom]) {
+        s.hideSheet();
+      } else if (s.isSheetHidden()) {
+        s.showSheet();
+      }
+    });
+    SpreadsheetApp.flush();
+  }
+}
 
-                <!-- BLOQUE A: SELECCIÓN DE MÁQUINAS / CAMIONETAS / CAMIÓN -->
-                <div id="bloque-identificacion-maquina" class="grid grid-cols-1 md:grid-cols-3 gap-5 fade-in">
-                    <div class="md:col-span-3">
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">Nombre y Apellido del Chofer / Operador</label>
-                        <input type="text" id="operador-input" placeholder="Ej: Flores Villegas Ramon" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                    </div>
+/**
+ * EXPORTA TODOS LOS PARTES EN UN SOLO PDF DIRECTO
+ */
+function exportarTodosLosPartesConsultaPDF() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const tz = ss.getSpreadsheetTimeZone();
 
-                    <div>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">1. Categoría</label>
-                        <select id="categoria-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            <option value="">Seleccione categoría...</option>
-                            <option value="Livianos">Vehículos Livianos (Camionetas)</option>
-                            <option value="Transporte">Transporte / Camión y Semi</option>
-                            <option value="Maquinaria">Maquinaria Vial (Cargadora / Retropala)</option>
-                        </select>
-                    </div>
+  const hojaPortada = ss.getSheetByName('Imprimir_Partes');
+  if (!hojaPortada) {
+    ui.alert('No se encontró la hoja Imprimir_Partes.');
+    return;
+  }
 
-                    <div>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">2. Tipo de Equipo</label>
-                        <select id="subcategoria-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25] disabled:opacity-40" disabled>
-                            <option value="">Primero seleccione categoría...</option>
-                        </select>
-                    </div>
+  const fechaSeleccionada = hojaPortada.getRange('B3').getValue();
+  if (!fechaSeleccionada) {
+    ui.alert('⚠️ Por favor, seleccione una fecha válida en la celda amarilla (B3) antes de imprimir.');
+    return;
+  }
 
-                    <div>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">3. Equipo Específico</label>
-                        <select id="equipo-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25] disabled:opacity-40" disabled>
-                            <option value="">Primero seleccione tipo...</option>
-                        </select>
-                    </div>
-                </div>
+  const fechaRefStr = (fechaSeleccionada instanceof Date)
+    ? Utilities.formatDate(fechaSeleccionada, tz, 'dd/MM/yyyy')
+    : String(fechaSeleccionada || '').trim();
 
-                <!-- BLOQUE B: SELECCIÓN DE PERSONAL (RELLENO AUTOMÁTICO) -->
-                <div id="bloque-identificacion-personal" class="hidden grid grid-cols-1 md:grid-cols-12 gap-5 fade-in">
-                    <div class="md:col-span-4">
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">1. Área / Rol del Personal</label>
-                        <select id="personal-rol-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            <option value="">Seleccione área / rol...</option>
-                            <option value="Ayudantes">Ayudantes</option>
-                            <option value="Prevencionista">Prevencionista</option>
-                            <option value="Supervisor">Supervisor</option>
-                        </select>
-                    </div>
+  poblarReporteCliente(fechaSeleccionada);
+  poblarHojaSemi(fechaSeleccionada);
 
-                    <div class="md:col-span-8">
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">2. Personal Asignado (Relleno Automático)</label>
-                        <input type="text" id="personal-nombre-auto" readonly placeholder="Seleccione primero el área / rol..." class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-3 text-emerald-400 font-semibold cursor-not-allowed">
-                    </div>
-                </div>
-            </div>
+  HOJAS_PARTES.forEach(item => {
+    if (item.nombre === 'Reporte_Cliente' || item.nombre === 'Semi') return;
+    const sh = ss.getSheetByName(item.nombre);
+    if (sh) {
+      sh.getRange(item.celdaFecha).setValue(fechaSeleccionada);
+    }
+  });
 
-            <!-- PUNTO 2: Detalles según Equipo o Personal -->
-            <div id="sec2-container" class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden transition-all">
-                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
-                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
-                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">2</span>
-                    <span id="sec2-titulo">Actividad y Detalle de Jornada</span>
-                </h2>
+  SpreadsheetApp.flush();
+  Utilities.sleep(1200);
 
-                <div id="sec2-content" class="space-y-4">
-                    <!-- Mensaje Inicial -->
-                    <div id="panel-inicial" class="bg-slate-900/40 p-6 rounded-xl border border-slate-700/60 text-center text-slate-400 text-sm">
-                        ⚠️ Seleccione un equipo o rol de personal en el Punto 1 para desplegar los campos correspondientes.
-                    </div>
+  const nombresAExportar = HOJAS_PARTES.map(h => h.nombre);
+  const todasLasHojas = ss.getSheets();
+  const estadoOriginal = {};
+  const shCliente = ss.getSheetByName('Reporte_Cliente');
 
-                    <!-- Panel Camionetas / Camión Semi -->
-                    <div id="panel-camioneta" class="sec-panel hidden space-y-5 fade-in">
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Inicial</label>
-                                <div class="relative">
-                                    <input type="number" id="camioneta-km-inicial" min="0" step="0.1" placeholder="Ej: 45200" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Km</span>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Final</label>
-                                <div class="relative">
-                                    <input type="number" id="camioneta-km-final" min="0" step="0.1" placeholder="Ej: 45320" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Km</span>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Km Recorridos (Auto)</label>
-                                <div class="relative">
-                                    <input type="text" id="camioneta-km" readonly value="0" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-emerald-400 font-bold cursor-not-allowed">
-                                    <span class="absolute right-4 top-3.5 text-xs text-emerald-500/80 font-bold">Km</span>
-                                </div>
-                            </div>
-                        </div>
+  todasLasHojas.forEach(s => {
+    const nom = s.getName();
+    estadoOriginal[nom] = s.isSheetHidden();
+    if (nombresAExportar.includes(nom)) {
+      if (s.isSheetHidden()) s.showSheet();
+    } else {
+      s.hideSheet();
+    }
+  });
 
-                        <div>
-                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Actividad / Comentarios de la Jornada</label>
-                            <input type="text" id="camioneta-comentarios" placeholder="Ej: Transporte de personal, traslado de carga, recorrida de obra, etc." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                        </div>
+  if (shCliente) shCliente.hideRows(1, 2);
+  SpreadsheetApp.flush();
 
-                        <!-- Sección Exclusiva Camioneta AG022VW -->
-                        <div id="panel-reparto-combustible" class="hidden pt-4 border-t border-slate-700/70 space-y-3 fade-in">
-                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div>
-                                    <h3 class="text-sm font-bold text-red-400 uppercase tracking-wider flex items-center gap-2">
-                                        🛢️ Reparto de Combustible a Equipos (Camioneta AG022VW)
-                                    </h3>
-                                    <p class="text-xs text-slate-400">Registre las entregas de gasoil realizadas desde esta unidad hacia otros equipos en obra.</p>
-                                </div>
-                                <button type="button" id="btn-add-reparto" class="bg-[#b41f25]/20 hover:bg-[#b41f25]/30 text-red-300 border border-[#b41f25]/30 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all self-start sm:self-auto shrink-0">
-                                    + Agregar entrega
-                                </button>
-                            </div>
-                            <div id="repartos-lista" class="space-y-3"></div>
-                        </div>
-                    </div>
+  try {
+    const fechaArchivo = fechaRefStr.replace(/\//g, '-');
+    const nombrePdf = `Partes_Diarios_BSD_${fechaArchivo}.pdf`;
 
-                    <!-- Panel Maquinaria -->
-                    <div id="panel-maquinaria" class="sec-panel hidden space-y-4 fade-in">
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horómetro Inicial</label>
-                                <div class="relative">
-                                    <input type="number" id="maquinaria-horo-inicial" min="0" step="0.1" placeholder="Ej: 1250.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Hs</span>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horómetro Final</label>
-                                <div class="relative">
-                                    <input type="number" id="maquinaria-horo-final" min="0" step="0.1" placeholder="Ej: 1258.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                                    <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Hs</span>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Horas Trabajadas (Auto)</label>
-                                <div class="relative">
-                                    <input type="text" id="maquinaria-horas-trabajadas" readonly value="0.0" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-4 pr-12 py-3 text-emerald-400 font-bold cursor-not-allowed">
-                                    <span class="absolute right-4 top-3.5 text-xs text-emerald-500/80 font-bold">Hs</span>
-                                </div>
-                            </div>
-                        </div>
+    const urlExport = `https://docs.google.com/spreadsheets/d/${ss.getId()}/export?` +
+      'format=pdf' +
+      '&size=A4' +
+      '&portrait=false' +
+      '&fitw=true' +
+      '&sheetnames=false' +
+      '&printtitle=false' +
+      '&pagenumbers=true' +
+      '&gridlines=false' +
+      '&fzr=false' +
+      '&top_margin=0.3' +
+      '&bottom_margin=0.3' +
+      '&left_margin=0.3' +
+      '&right_margin=0.3';
 
-                        <div>
-                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Sector de Trabajo</label>
-                            <input type="text" id="maquinaria-sector" placeholder="Ej: Obrador, Acceso Principal, Zona Norte, Acopio..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                        </div>
-                        <div>
-                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Detalle del Trabajo Realizado</label>
-                            <textarea id="maquinaria-detalle" rows="3" placeholder="Describa las tareas ejecutadas durante la jornada..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
-                        </div>
-                    </div>
+    const token = ScriptApp.getOAuthToken();
+    const response = UrlFetchApp.fetch(urlExport, {
+      headers: { Authorization: 'Bearer ' + token }
+    });
 
-                    <!-- Panel Personal (Ayudantes / Prevencionista / Supervisor) -->
-                    <div id="panel-personal" class="sec-panel hidden space-y-4 fade-in">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Sector de Trabajo</label>
-                                <input type="text" id="personal-sector" placeholder="Ej: Frente Norte, Obrador, Planta..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Empresa (Cliente)</label>
-                                <input type="text" id="personal-empresa" value="SSR MINING" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            </div>
-                        </div>
+    const pdfBlob = response.getBlob().setName(nombrePdf);
+    const base64Pdf = Utilities.base64Encode(pdfBlob.getBytes());
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/70">
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Empezó (Hora : Min)</label>
-                                <input type="time" id="personal-empezo" value="07:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Terminó (Hora : Min)</label>
-                                <input type="time" id="personal-termino" value="19:00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-slate-400 uppercase mb-1.5">Tiempo Total (-1h Almuerzo 12-13)</label>
-                                <input type="text" id="personal-tiempo" readonly value="11 hs 00 min" class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-4 py-2.5 text-emerald-400 font-bold cursor-not-allowed">
-                            </div>
-                        </div>
-
-                        <div>
-                            <label id="lbl-personal-tarea" class="block text-sm font-medium text-slate-300 mb-1.5">Descripción de Tareas Realizadas</label>
-                            <textarea id="personal-detalle" rows="3" placeholder="Describa detalladamente las tareas realizadas en la jornada..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- PUNTO 3: Carga de Gasoil (Solo visible en modo Máquinas / Camionetas / Camión) -->
-            <div id="sec3-gasoil" class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
-                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
-                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
-                    <span class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">3</span>
-                    <span id="lbl-punto3-titulo">Carga de Gasoil</span>
-                </h2>
-
-                <!-- Bloque exclusivo para Camioneta AG022VW -->
-                <div id="container-cisterna-carga" class="hidden mb-4 p-4 bg-slate-900/70 rounded-xl border border-red-500/30 fade-in">
-                    <label class="block text-sm font-semibold text-red-400 mb-1.5">🛢️ Carga de Combustible INGRESADA al Tanque de Abastecimiento (AG022VW)</label>
-                    <div class="relative">
-                        <input type="number" id="cisterna-litros" min="0" step="0.1" placeholder="Ej: 1000 (Litros reabastecidos para repartir en obra)" class="w-full bg-slate-900 border border-red-500/40 rounded-xl pl-4 pr-20 py-3 text-white font-bold focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                        <span class="absolute right-4 top-3.5 text-xs text-red-400 font-bold">Lts Tanque</span>
-                    </div>
-                    <p class="text-xs text-slate-400 mt-1.5">Ingrese aquí el volumen total de gasoil cargado en el tanque/cisterna auxiliar de la camioneta para abastecer a otros equipos.</p>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                    <div>
-                        <label id="lbl-gasoil-input" class="block text-sm font-medium text-slate-300 mb-1.5">Litros de Gasoil Cargados hoy (Consumo Propio)</label>
-                        <div class="relative">
-                            <input type="number" id="gasoil-litros" min="0" step="0.1" placeholder="Ej: 85 (Dejar en 0 si no cargó)" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-4 pr-16 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            <span class="absolute right-4 top-3.5 text-xs text-slate-500 font-bold">Lts Motor</span>
-                        </div>
-                    </div>
-                    <div id="lbl-gasoil-desc" class="text-xs text-slate-400 bg-slate-900/50 p-3.5 rounded-xl border border-slate-700/50">
-                        ⛽ Registre la cantidad total de litros de combustible cargados al tanque propio del equipo durante la jornada.
-                    </div>
-                </div>
-            </div>
-
-            <!-- PUNTO 4: Paradas y Novedades -->
-            <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
-                <div class="absolute top-0 left-0 w-1.5 h-full bg-[#b41f25]"></div>
-                <h2 class="text-lg font-semibold text-[#b41f25] flex items-center gap-2 mb-4">
-                    <span id="badge-punto4" class="bg-[#b41f25]/10 text-[#b41f25] w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold border border-[#b41f25]/20">4</span>
-                    Paradas y Novedades
-                </h2>
-
-                <div class="space-y-4">
-                    <div class="flex items-center space-x-3 bg-slate-900 p-3.5 rounded-xl border border-slate-700">
-                        <input type="checkbox" id="chk-detencion" class="w-5 h-5 text-[#b41f25] rounded bg-slate-950 border-slate-700 focus:ring-[#b41f25] accent-[#b41f25] cursor-pointer">
-                        <label id="lbl-chk-detencion" for="chk-detencion" class="text-sm font-medium text-slate-200 cursor-pointer">
-                            ¿El equipo tuvo paradas, detenciones o novedades hoy?
-                        </label>
-                    </div>
-
-                    <div id="panel-detencion" class="hidden bg-slate-900/60 p-4 rounded-xl border border-slate-700/60 space-y-4 fade-in">
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Motivo / Tipo de Parada o Novedad</label>
-                                <select id="detencion-tipo" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                                    <option value="Desperfecto Mecánico">Desperfecto Mecánico / Avería</option>
-                                    <option value="Stand by Climático">Stand by Climático</option>
-                                    <option value="Service / Mantenimiento">Service / Mantenimiento</option>
-                                    <option value="Espera / Operativo">Espera / Motivo Operativo</option>
-                                    <option value="Novedad Seguridad / Higiene">Novedad de Seguridad e Higiene</option>
-                                    <option value="Otro">Otro (Especificar...)</option>
-                                </select>
-                            </div>
-
-                            <div id="container-detencion-otro" class="hidden">
-                                <label class="block text-sm font-medium text-slate-300 mb-1.5">Especifique el Motivo ("Otro")</label>
-                                <input type="text" id="detencion-otro-texto" placeholder="Ej: Falta de repuesto / Trámite..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                            </div>
-                        </div>
-
-                        <div>
-                            <label class="block text-sm font-medium text-slate-300 mb-1.5">Detalle / Observaciones</label>
-                            <textarea id="detencion-observacion" rows="3" placeholder="Detalle horario, motivo o comentarios adicionales..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#b41f25]"></textarea>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Botones -->
-            <div class="flex flex-col sm:flex-row gap-4 justify-end pt-2">
-                <button type="button" id="btn-limpiar" class="px-6 py-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition-all">
-                    Limpiar Formulario
-                </button>
-                <button type="submit" id="btn-submit" class="px-8 py-3 rounded-xl bg-[#b41f25] hover:bg-[#9b1a1f] text-white font-bold shadow-lg shadow-[#b41f25]/20 transition-all flex items-center justify-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span>Enviar a Planilla y Generar Reporte</span>
-                </button>
-            </div>
-
-        </form>
-
-        <!-- OUTPUT REPORTE -->
-        <div id="resultado-container" class="hidden mt-8 bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 fade-in">
-            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                <h3 class="text-lg font-bold text-red-400 flex items-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                    </svg>
-                    Reporte Diario Generado
-                </h3>
-                <div class="flex gap-2 w-full sm:w-auto">
-                    <button id="btn-csv" class="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5 shadow">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                        Descargar CSV
-                    </button>
-                    <button id="btn-copiar" class="flex-1 sm:flex-none bg-[#b41f25] hover:bg-[#9b1a1f] text-white font-semibold px-4 py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5 shadow">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                        </svg>
-                        Copiar Reporte
-                    </button>
-                </div>
-            </div>
-
-            <div id="reporte-texto" class="bg-slate-900 border border-slate-700 p-4 rounded-xl text-sm font-mono text-slate-300 whitespace-pre-wrap leading-relaxed select-all"></div>
+    const htmlModal = HtmlService.createHtmlOutput(`
+      <div style="font-family: Arial, sans-serif; padding: 14px; text-align: center;">
+        <h3 style="color: #1e293b; margin-top: 0;">✅ PDF Generado (${fechaRefStr})</h3>
+        <p style="font-size: 13px; color: #475569;">
+          El archivo <b>${nombrePdf}</b> contiene el <b>Reporte Cliente</b> y los partes diarios actualizados.
+        </p>
+        <div style="margin: 20px 0;">
+          <a id="btn-descarga-directa" href="data:application/pdf;base64,${base64Pdf}" download="${nombrePdf}" style="background: #b41f25; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; display: inline-block;">
+            ⬇️ Descargar PDF Ahora
+          </a>
         </div>
-
-    </main>
-
-    <footer class="text-center py-6 text-xs text-slate-500 border-t border-slate-800 mt-12">
-        Sistema de Control de Obra • BSD
-    </footer>
-
-    <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-5 right-5 bg-[#b41f25] text-white px-4 py-3 rounded-xl font-bold shadow-2xl transition-all transform translate-y-20 opacity-0 z-50 flex items-center gap-2">
-        <span id="toast-msg">Notificación</span>
-    </div>
-
-    <!-- JavaScript Logic -->
-    <script>
-        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzGWSGgSHfWuyDA96JiCb4NOMFIcRVe0H1fzLzf_w-UZKf6UDcpeWPbO-t9tuvGATvmJw/exec';
-
-        // Estructura de Equipos y Vehículos
-        const equiposEstructura = {
-            "Livianos": {
-                "Camioneta": [
-                    { id: "AG022VW", label: "Camioneta AG022VW (Abastecimiento / Combustible)", esAbastecimiento: true, usaKilometraje: true },
-                    { id: "AE784XP", label: "Camioneta AE784XP", esAbastecimiento: false, usaKilometraje: true }
-                ]
-            },
-            "Transporte": {
-                "Camión y Semi": [
-                    { id: "AC 844 YS / AI 394 YD", label: "Camión AC 844 YS / Semi AI 394 YD", esAbastecimiento: false, usaKilometraje: true }
-                ]
-            },
-            "Maquinaria": {
-                "Pala Cargadora": [
-                    { id: "Develon SD 300", label: "Cargadora Develon SD 300", esAbastecimiento: false, usaKilometraje: false }
-                ],
-                "Retropala": [
-                    { id: "John Deere 310L", label: "Retropala John Deere 310L", esAbastecimiento: false, usaKilometraje: false }
-                ]
-            }
+      </div>
+      <script>
+        window.onload = function() {
+          document.getElementById('btn-descarga-directa').click();
         };
-
-        // Relleno automático de Personal según el rol elegido
-        const personalAsignado = {
-            "Ayudantes": "Flores Villegas Ramon, Vargas Jose, Callata Alan",
-            "Prevencionista": "Blanco Verónica",
-            "Supervisor": "Pablo Tapeira"
-        };
-
-        const listaEquiposReceptores = [
-            "Camión AC 844 YS / Semi AI 394 YD",
-            "Cargadora Develon SD 300",
-            "Retropala John Deere 310L",
-            "Camioneta AG022VW",
-            "Camioneta AE784XP",
-            "Otro equipo / Auxiliar"
-        ];
-
-        let modoActual = 'MAQUINA';
-
-        // DOM Elements
-        const btnModoMaquina = document.getElementById('btn-modo-maquina');
-        const btnModoPersonal = document.getElementById('btn-modo-personal');
-        const bloqueIdMaquina = document.getElementById('bloque-identificacion-maquina');
-        const bloqueIdPersonal = document.getElementById('bloque-identificacion-personal');
-
-        const operadorInput = document.getElementById('operador-input');
-        const categoriaSelect = document.getElementById('categoria-select');
-        const subcategoriaSelect = document.getElementById('subcategoria-select');
-        const equipoSelect = document.getElementById('equipo-select');
-
-        const personalRolSelect = document.getElementById('personal-rol-select');
-        const personalNombreAuto = document.getElementById('personal-nombre-auto');
-
-        const sec2Titulo = document.getElementById('sec2-titulo');
-        const sec3Gasoil = document.getElementById('sec3-gasoil');
-        const badgePunto4 = document.getElementById('badge-punto4');
-        const lblChkDetencion = document.getElementById('lbl-chk-detencion');
-
-        const form = document.getElementById('obra-form');
-        const resultadoContainer = document.getElementById('resultado-container');
-        const reporteTexto = document.getElementById('reporte-texto');
-        const btnSubmit = document.getElementById('btn-submit');
-        const chkDetencion = document.getElementById('chk-detencion');
-        const panelDetencion = document.getElementById('panel-detencion');
-        const detencionTipo = document.getElementById('detencion-tipo');
-        const containerOtro = document.getElementById('container-detencion-otro');
-
-        // Mostrar Fecha Actual
-        document.getElementById('date-display').innerText = new Date().toLocaleDateString('es-AR', { 
-            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
-        });
-
-        // Cambio entre Modo Máquinas y Modo Personal
-        btnModoMaquina.addEventListener('click', () => cambiarModo('MAQUINA'));
-        btnModoPersonal.addEventListener('click', () => cambiarModo('PERSONAL'));
-
-        function cambiarModo(nuevoModo) {
-            modoActual = nuevoModo;
-            document.querySelectorAll('.sec-panel').forEach(p => p.classList.add('hidden'));
-
-            if (nuevoModo === 'MAQUINA') {
-                btnModoMaquina.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg";
-                btnModoPersonal.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500";
-                
-                bloqueIdMaquina.classList.remove('hidden');
-                bloqueIdPersonal.classList.add('hidden');
-                sec3Gasoil.classList.remove('hidden');
-                badgePunto4.textContent = "4";
-                lblChkDetencion.textContent = "¿El equipo tuvo paradas, detenciones o novedades hoy?";
-                configurarPunto2SegunEquipo();
-            } else {
-                btnModoPersonal.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-[#b41f25] text-white border-[#b41f25] shadow-lg";
-                btnModoMaquina.className = "py-3 px-4 rounded-xl font-bold text-sm border transition-all flex items-center justify-center gap-2 bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500";
-                
-                bloqueIdMaquina.classList.add('hidden');
-                bloqueIdPersonal.classList.remove('hidden');
-                sec3Gasoil.classList.add('hidden');
-                badgePunto4.textContent = "3";
-                lblChkDetencion.textContent = "¿Hubo novedades, observaciones especiales o interrupciones hoy?";
-                configurarPanelPersonal();
-            }
-        }
-
-        // Relleno automático de nombres al elegir el rol de Personal
-        personalRolSelect.addEventListener('change', function() {
-            const rol = this.value;
-            personalNombreAuto.value = personalAsignado[rol] || "";
-            configurarPanelPersonal();
-        });
-
-        function configurarPanelPersonal() {
-            const rol = personalRolSelect.value;
-            const nombre = personalNombreAuto.value;
-            const panelInicial = document.getElementById('panel-inicial');
-            const panelPersonal = document.getElementById('panel-personal');
-            const lblTarea = document.getElementById('lbl-personal-tarea');
-
-            if (!rol || !nombre) {
-                panelInicial.classList.remove('hidden');
-                panelPersonal.classList.add('hidden');
-                sec2Titulo.textContent = "Actividad y Detalle de Jornada (Personal)";
-                return;
-            }
-
-            panelInicial.classList.add('hidden');
-            panelPersonal.classList.remove('hidden');
-
-            if (rol === 'Ayudantes') {
-                sec2Titulo.textContent = "Tareas Realizadas - Ayudantes";
-                lblTarea.textContent = "Detalle de Tareas Realizadas por los Ayudantes";
-            } else if (rol === 'Prevencionista') {
-                sec2Titulo.textContent = `Parte Diario Prevencionista (${nombre})`;
-                lblTarea.textContent = "Tareas de Seguridad e Higiene (Charlas, inspecciones, permisos, control EPP, etc.)";
-            } else if (rol === 'Supervisor') {
-                sec2Titulo.textContent = `Parte Diario Supervisor (${nombre})`;
-                lblTarea.textContent = "Tareas de Supervisión (Coordinación de frentes, avance de obra, novedades, etc.)";
-            }
-        }
-
-        // Cálculo automático de Tiempo Trabajado (Personal) descontando 1 hora de almuerzo (12 a 13)
-        const empezoInput = document.getElementById('personal-empezo');
-        const terminoInput = document.getElementById('personal-termino');
-        const tiempoInput = document.getElementById('personal-tiempo');
-
-        function calcularTiempoPersonal() {
-            if (!empezoInput.value || !terminoInput.value) {
-                tiempoInput.value = "0 hs 00 min";
-                return { hs: 0, min: 0, texto: "0 hs 00 min" };
-            }
-            const [h1, m1] = empezoInput.value.split(':').map(Number);
-            const [h2, m2] = terminoInput.value.split(':').map(Number);
-            let diffMin = (h2 * 60 + m2) - (h1 * 60 + m1);
-            if (diffMin < 0) diffMin += 24 * 60;
-
-            if (diffMin > 60) {
-                diffMin -= 60;
-            } else {
-                diffMin = 0;
-            }
-
-            const hs = Math.floor(diffMin / 60);
-            const min = diffMin % 60;
-            const texto = `${hs} hs ${String(min).padStart(2, '0')} min`;
-            tiempoInput.value = texto;
-            return { hs, min, texto };
-        }
-
-        empezoInput.addEventListener('change', calcularTiempoPersonal);
-        terminoInput.addEventListener('change', calcularTiempoPersonal);
-
-        // Lógica de Selección de Máquinas / Camionetas / Camión
-        categoriaSelect.addEventListener('change', function() {
-            const cat = this.value;
-            subcategoriaSelect.innerHTML = '<option value="">Seleccione tipo de equipo...</option>';
-            equipoSelect.innerHTML = '<option value="">Primero seleccione tipo...</option>';
-            equipoSelect.disabled = true;
-
-            if (cat && equiposEstructura[cat]) {
-                subcategoriaSelect.disabled = false;
-                Object.keys(equiposEstructura[cat]).forEach(sub => {
-                    const opt = document.createElement('option');
-                    opt.value = sub;
-                    opt.textContent = sub;
-                    subcategoriaSelect.appendChild(opt);
-                });
-            } else {
-                subcategoriaSelect.disabled = true;
-            }
-            configurarPunto2SegunEquipo();
-        });
-
-        subcategoriaSelect.addEventListener('change', function() {
-            const cat = categoriaSelect.value;
-            const sub = this.value;
-            equipoSelect.innerHTML = '<option value="">Seleccione equipo específico...</option>';
-
-            if (cat && sub && equiposEstructura[cat] && equiposEstructura[cat][sub]) {
-                equipoSelect.disabled = false;
-                equiposEstructura[cat][sub].forEach(eq => {
-                    const opt = document.createElement('option');
-                    opt.value = eq.label;
-                    opt.dataset.id = eq.id;
-                    opt.dataset.abastecimiento = eq.esAbastecimiento ? "true" : "false";
-                    opt.dataset.kilometraje = eq.usaKilometraje ? "true" : "false";
-                    opt.textContent = eq.label;
-                    equipoSelect.appendChild(opt);
-                });
-            } else {
-                equipoSelect.disabled = true;
-            }
-            configurarPunto2SegunEquipo();
-        });
-
-        equipoSelect.addEventListener('change', configurarPunto2SegunEquipo);
-
-        function esCamionetaAbastecimiento() {
-            const selectedOption = equipoSelect.options[equipoSelect.selectedIndex];
-            return selectedOption && selectedOption.dataset.abastecimiento === "true";
-        }
-
-        function usaPanelKilometraje() {
-            const selectedOption = equipoSelect.options[equipoSelect.selectedIndex];
-            if (selectedOption && selectedOption.dataset.kilometraje) {
-                return selectedOption.dataset.kilometraje === "true";
-            }
-            const cat = categoriaSelect.value;
-            const sub = subcategoriaSelect.value;
-            return sub === "Camioneta" || sub === "Camión y Semi" || cat === "Livianos" || cat === "Transporte";
-        }
-
-        function configurarPunto2SegunEquipo() {
-            if (modoActual !== 'MAQUINA') return;
-
-            const cat = categoriaSelect.value;
-            const sub = subcategoriaSelect.value;
-            const esAbast = esCamionetaAbastecimiento();
-            const esKm = usaPanelKilometraje();
-
-            const panelInicial = document.getElementById('panel-inicial');
-            const panelCamioneta = document.getElementById('panel-camioneta');
-            const panelMaquinaria = document.getElementById('panel-maquinaria');
-            const panelReparto = document.getElementById('panel-reparto-combustible');
-            const containerCisterna = document.getElementById('container-cisterna-carga');
-            const lblPunto3 = document.getElementById('lbl-punto3-titulo');
-            const lblGasoilInput = document.getElementById('lbl-gasoil-input');
-            const inputComentarios = document.getElementById('camioneta-comentarios');
-
-            panelInicial.classList.add('hidden');
-            document.querySelectorAll('.sec-panel').forEach(p => p.classList.add('hidden'));
-
-            if (esAbast) {
-                containerCisterna.classList.remove('hidden');
-                lblPunto3.textContent = "Control de Carga Cisterna y Consumo Propio";
-                lblGasoilInput.textContent = "Gasoil Motor Propio Camioneta (Litros)";
-            } else {
-                containerCisterna.classList.add('hidden');
-                lblPunto3.textContent = "Carga de Gasoil";
-                lblGasoilInput.textContent = "Litros de Gasoil Cargados hoy (Consumo Propio)";
-            }
-
-            if (!cat || !sub) {
-                panelInicial.classList.remove('hidden');
-                sec2Titulo.textContent = "Actividad y Detalle de Jornada";
-                return;
-            }
-
-            if (esKm) {
-                panelCamioneta.classList.remove('hidden');
-                if (esAbast) {
-                    sec2Titulo.textContent = "Recorrido, Actividad y Reparto de Combustible";
-                    inputComentarios.placeholder = "Ej: Transporte de personal, abastecimiento de combustible, etc.";
-                    panelReparto.classList.remove('hidden');
-                    if (document.querySelectorAll('.reparto-item').length === 0) {
-                        agregarFilaReparto();
-                    }
-                } else if (sub === "Camión y Semi") {
-                    sec2Titulo.textContent = "Recorrido y Actividad de Camión y Semi";
-                    inputComentarios.placeholder = "Ej: Transporte de materiales, traslado de equipo, viaje a obra, etc.";
-                    panelReparto.classList.add('hidden');
-                } else {
-                    sec2Titulo.textContent = "Recorrido y Actividad de Camioneta";
-                    inputComentarios.placeholder = "Ej: Transporte de personal, recorrida de obra, etc.";
-                    panelReparto.classList.add('hidden');
-                }
-            } else {
-                sec2Titulo.textContent = "Sector y Detalle del Trabajo";
-                panelMaquinaria.classList.remove('hidden');
-            }
-        }
-
-        // Gestión dinámica de filas de reparto de combustible (AG022VW)
-        document.getElementById('btn-add-reparto').addEventListener('click', agregarFilaReparto);
-
-        function agregarFilaReparto() {
-            const lista = document.getElementById('repartos-lista');
-            const div = document.createElement('div');
-            div.className = "reparto-item grid grid-cols-1 sm:grid-cols-12 gap-3 items-center bg-slate-950/50 p-3.5 rounded-xl border border-slate-800 fade-in";
-            const opcionesEq = listaEquiposReceptores.map(eq => `<option value="${eq}">${eq}</option>`).join('');
-
-            div.innerHTML = `
-                <div class="sm:col-span-7">
-                    <label class="block text-xs text-slate-400 mb-1">Equipo Receptor</label>
-                    <select class="reparto-receptor w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                        <option value="">Seleccione equipo receptor...</option>
-                        ${opcionesEq}
-                    </select>
-                </div>
-                <div class="sm:col-span-4">
-                    <label class="block text-xs text-slate-400 mb-1">Litros Despachados</label>
-                    <input type="number" min="0" step="0.1" placeholder="Ej: 150" class="reparto-litros w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#b41f25]">
-                </div>
-                <div class="sm:col-span-1 flex justify-end pt-2 sm:pt-4">
-                    <button type="button" onclick="this.closest('.reparto-item').remove()" title="Eliminar fila" class="text-slate-500 hover:text-red-400 transition-colors p-1">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                    </button>
-                </div>
-            `;
-            lista.appendChild(div);
-        }
-
-        // Toggle Paradas / Detenciones
-        chkDetencion.addEventListener('change', function() {
-            panelDetencion.classList.toggle('hidden', !this.checked);
-        });
-
-        detencionTipo.addEventListener('change', function() {
-            containerOtro.classList.toggle('hidden', this.value !== "Otro");
-        });
-
-        // Cálculo automático Km Recorridos
-        const kmInicialInput = document.getElementById('camioneta-km-inicial');
-        const kmFinalInput = document.getElementById('camioneta-km-final');
-        const kmRecorridosInput = document.getElementById('camioneta-km');
-
-        function calcularKmRecorridos() {
-            const ini = parseFloat(kmInicialInput.value);
-            const fin = parseFloat(kmFinalInput.value);
-            if (isNaN(ini) || isNaN(fin)) {
-                kmRecorridosInput.value = "0";
-                return 0;
-            }
-            const diff = fin - ini;
-            if (diff < 0) {
-                kmRecorridosInput.value = "0 (Verificar Final < Inicial)";
-                kmRecorridosInput.classList.replace('text-emerald-400', 'text-red-400');
-                return 0;
-            }
-            const resultado = Number.isInteger(diff) ? diff.toString() : diff.toFixed(1);
-            kmRecorridosInput.value = resultado;
-            kmRecorridosInput.classList.replace('text-red-400', 'text-emerald-400');
-            return parseFloat(resultado);
-        }
-        kmInicialInput.addEventListener('input', calcularKmRecorridos);
-        kmFinalInput.addEventListener('input', calcularKmRecorridos);
-
-        // Cálculo automático Horas Trabajadas
-        const horoInicialInput = document.getElementById('maquinaria-horo-inicial');
-        const horoFinalInput = document.getElementById('maquinaria-horo-final');
-        const horasTrabajadasInput = document.getElementById('maquinaria-horas-trabajadas');
-
-        function calcularHorasTrabajadas() {
-            const ini = parseFloat(horoInicialInput.value);
-            const fin = parseFloat(horoFinalInput.value);
-            if (isNaN(ini) || isNaN(fin)) {
-                horasTrabajadasInput.value = "0.0";
-                return 0;
-            }
-            const diff = fin - ini;
-            if (diff < 0) {
-                horasTrabajadasInput.value = "0.0 (Verificar Final < Inicial)";
-                horasTrabajadasInput.classList.replace('text-emerald-400', 'text-red-400');
-                return 0;
-            }
-            const resultado = diff.toFixed(1);
-            horasTrabajadasInput.value = resultado;
-            horasTrabajadasInput.classList.replace('text-red-400', 'text-emerald-400');
-            return parseFloat(resultado);
-        }
-        horoInicialInput.addEventListener('input', calcularHorasTrabajadas);
-        horoFinalInput.addEventListener('input', calcularHorasTrabajadas);
-
-        // ENVÍO DE DATOS Y GENERACIÓN DE REPORTE
-        form.addEventListener('submit', async function(e) {
-            e.preventDefault();
-
-            const fechaStr = new Date().toLocaleDateString('es-AR');
-
-            let tieneDetencion = chkDetencion.checked;
-            let detencionMotivo = "-";
-            let detencionObservacion = "-";
-
-            if (tieneDetencion) {
-                let tipo = detencionTipo.value;
-                detencionMotivo = (tipo === "Otro")
-                    ? (document.getElementById('detencion-otro-texto').value.trim() || "Otro motivo sin especificar")
-                    : tipo;
-                detencionObservacion = document.getElementById('detencion-observacion').value.trim() || "Sin observaciones adicionales";
-            }
-
-            let filasPayload = [];
-            let reporte = "";
-
-            // RAMA 1: ENVÍO DE PERSONAL
-            if (modoActual === 'PERSONAL') {
-                const rolPersonal = personalRolSelect.value;
-                const nombrePersonal = personalNombreAuto.value;
-
-                if (!rolPersonal || !nombrePersonal) {
-                    showToast("Por favor, seleccione el área / rol del personal");
-                    return;
-                }
-
-                const sector = document.getElementById('personal-sector').value.trim() || "Obra General";
-                const empresa = document.getElementById('personal-empresa').value.trim() || "SSR MINING";
-                const detalleTrabajo = document.getElementById('personal-detalle').value.trim();
-
-                if (!detalleTrabajo) {
-                    showToast("Por favor, describa las tareas realizadas");
-                    return;
-                }
-
-                const [empHs, empMin] = (empezoInput.value || "07:00").split(':');
-                const [terHs, terMin] = (terminoInput.value || "19:00").split(':');
-                const tiempoCalc = calcularTiempoPersonal();
-
-                filasPayload.push({
-                    fecha: fechaStr,
-                    turno: "07:00 a 12:00 y 13:00 a 19:00",
-                    frente: 'PERSONAL',
-                    rolPersonal: rolPersonal,
-                    operador: nombrePersonal,
-                    sector: sector,
-                    maqOt: '-',
-                    detalleTrabajo: detalleTrabajo,
-                    empresa: empresa,
-                    empezoHs: empHs,
-                    empezoMin: empMin,
-                    terminoHs: terHs,
-                    terminoMin: terMin,
-                    tiempoTotal: tiempoCalc.texto,
-                    observaciones: tieneDetencion ? detencionObservacion : '-',
-                    detencion: tieneDetencion ? 'SI' : 'NO',
-                    detencionMotivo: detencionMotivo,
-                    detencionObservacion: detencionObservacion
-                });
-
-                reporte = `📋 PARTE DIARIO DE PERSONAL - BSD\n`;
-                reporte += `--------------------------------------------------\n`;
-                reporte += `📅 Fecha: ${fechaStr}\n`;
-                reporte += `👷 Área: ${rolPersonal}\n`;
-                reporte += `👤 Personal: ${nombrePersonal}\n`;
-                reporte += `📍 Sector: ${sector} | 🏢 Empresa: ${empresa}\n`;
-                reporte += `🕒 Horario: ${empezoInput.value} a ${terminoInput.value} (${tiempoCalc.texto} netos - 1h almuerzo 12-13)\n`;
-                reporte += `--------------------------------------------------\n`;
-                reporte += `🛠️ Tareas Realizadas:\n${detalleTrabajo}\n`;
-                if (tieneDetencion) {
-                    reporte += `⚠️ Novedades: ${detencionMotivo} - ${detencionObservacion}\n`;
-                }
-                reporte += `--------------------------------------------------`;
-            }
-            // RAMA 2: ENVÍO DE MÁQUINAS / CAMIONETAS / CAMIÓN
-            else {
-                const operador = operadorInput.value.trim();
-                const categoria = categoriaSelect.value;
-                const subcategoria = subcategoriaSelect.value;
-                const equipo = equipoSelect.value;
-                const esAbast = esCamionetaAbastecimiento();
-                const esKm = usaPanelKilometraje();
-
-                if (!operador) {
-                    showToast("Por favor, ingrese el nombre del chofer / operador");
-                    return;
-                }
-                if (!equipo) {
-                    showToast("Por favor, seleccione un equipo");
-                    return;
-                }
-
-                const gasoilLts = document.getElementById('gasoil-litros').value || 0;
-                const cisternaLts = esAbast ? (document.getElementById('cisterna-litros').value || 0) : 0;
-                let detalleTextoReporte = "";
-
-                if (esKm) {
-                    const kmIniVal = kmInicialInput.value !== "" ? parseFloat(kmInicialInput.value) : null;
-                    const kmFinVal = kmFinalInput.value !== "" ? parseFloat(kmFinalInput.value) : null;
-
-                    if (kmIniVal !== null && kmFinVal !== null && kmFinVal < kmIniVal) {
-                        showToast("El Km Final no puede ser menor al Km Inicial");
-                        return;
-                    }
-
-                    const kmInicialStr = kmIniVal !== null ? kmIniVal : 0;
-                    const kmFinalStr = kmFinVal !== null ? kmFinVal : 0;
-                    const kmRecorridos = calcularKmRecorridos();
-                    const comentarios = document.getElementById('camioneta-comentarios').value.trim() || "Sin comentarios";
-
-                    let entregasValidas = [];
-                    if (esAbast) {
-                        document.querySelectorAll('.reparto-item').forEach(r => {
-                            const rec = r.querySelector('.reparto-receptor').value;
-                            const lt = r.querySelector('.reparto-litros').value;
-                            if (rec || (lt && parseFloat(lt) > 0)) {
-                                entregasValidas.push({
-                                    receptor: rec || "Equipo sin especificar",
-                                    litros: lt || 0
-                                });
-                            }
-                        });
-                    }
-
-                    filasPayload.push({
-                        fecha: fechaStr,
-                        turno: "07:00 a 12:00 y 13:00 a 19:00",
-                        operador: operador,
-                        categoria: categoria,
-                        equipo: equipo,
-                        frente: subcategoria.toUpperCase(),
-                        kmInicial: kmInicialStr,
-                        kmFinal: kmFinalStr,
-                        kmRecorridos: kmRecorridos,
-                        comentarios: comentarios,
-                        combustibleCisterna: cisternaLts,
-                        repartos: entregasValidas,
-                        gasoil: gasoilLts,
-                        detencion: tieneDetencion ? 'SI' : 'NO',
-                        detencionMotivo: detencionMotivo,
-                        detencionObservacion: detencionObservacion
-                    });
-
-                    detalleTextoReporte = `🚗 Kilometraje: Inicial ${kmInicialStr} Km → Final ${kmFinalStr} Km (Recorridos: ${kmRecorridos} Km)\n📝 Actividad / Comentarios: ${comentarios}`;
-                    if (esAbast) {
-                        detalleTextoReporte += `\n🛢️ Ingreso Tanque Abastecimiento: ${cisternaLts} Lts`;
-                        if (entregasValidas.length > 0) {
-                            detalleTextoReporte += `\n⛽ Entregas de Combustible (${entregasValidas.length}):`;
-                            entregasValidas.forEach(ent => {
-                                detalleTextoReporte += `\n   • ${ent.receptor}: ${ent.litros} Lts`;
-                            });
-                        }
-                    }
-                } else {
-                    const horoIniVal = horoInicialInput.value !== "" ? parseFloat(horoInicialInput.value) : null;
-                    const horoFinVal = horoFinalInput.value !== "" ? parseFloat(horoFinalInput.value) : null;
-
-                    if (horoIniVal !== null && horoFinVal !== null && horoFinVal < horoIniVal) {
-                        showToast("El Horómetro Final no puede ser menor al Horómetro Inicial");
-                        return;
-                    }
-
-                    const horoInicialStr = horoIniVal !== null ? horoIniVal.toFixed(1) : "0.0";
-                    const horoFinalStr = horoFinVal !== null ? horoFinVal.toFixed(1) : "0.0";
-                    const horasTrabajadas = calcularHorasTrabajadas().toFixed(1);
-                    const sectorTrabajo = document.getElementById('maquinaria-sector').value.trim() || "Sin sector especificado";
-                    const detalleTrabajo = document.getElementById('maquinaria-detalle').value.trim() || "Sin detalle especificado";
-
-                    filasPayload.push({
-                        fecha: fechaStr,
-                        turno: "07:00 a 12:00 y 13:00 a 19:00",
-                        operador: operador,
-                        categoria: categoria,
-                        equipo: equipo,
-                        frente: subcategoria.toUpperCase(),
-                        sector: sectorTrabajo,
-                        horometroInicial: horoInicialStr,
-                        horometroFinal: horoFinalStr,
-                        horasTrabajadas: horasTrabajadas,
-                        detalleTrabajo: detalleTrabajo,
-                        gasoil: gasoilLts,
-                        detencion: tieneDetencion ? 'SI' : 'NO',
-                        detencionMotivo: detencionMotivo,
-                        detencionObservacion: detencionObservacion
-                    });
-
-                    detalleTextoReporte = `⏱️ Horómetro: Inicial ${horoInicialStr} Hs → Final ${horoFinalStr} Hs (Trabajadas: ${horasTrabajadas} Hs)\n📍 Sector de Trabajo: ${sectorTrabajo}\n🛠️ Detalle del Trabajo: ${detalleTrabajo}`;
-                }
-
-                reporte = `📋 PARTE DIARIO DE OBRA - BSD\n`;
-                reporte += `--------------------------------------------------\n`;
-                reporte += `📅 Fecha: ${fechaStr} | 🏢 Empresa: SSR MINING\n`;
-                reporte += `👤 Chofer / Operador: ${operador}\n`;
-                reporte += `🚜 Equipo: ${equipo}\n`;
-                reporte += `--------------------------------------------------\n`;
-                reporte += `${detalleTextoReporte}\n`;
-                reporte += `⛽ Gasoil Motor Propio: ${gasoilLts} Lts\n`;
-                reporte += `⚠️ Paradas / Novedades: ${tieneDetencion ? 'SI (' + detencionMotivo + ' - ' + detencionObservacion + ')' : 'NO'}\n`;
-                reporte += `--------------------------------------------------`;
-            }
-
-            reporteTexto.innerText = reporte;
-            resultadoContainer.classList.remove('hidden');
-
-            if (GOOGLE_SCRIPT_URL && GOOGLE_SCRIPT_URL.includes('script.google.com')) {
-                btnSubmit.disabled = true;
-                btnSubmit.classList.add('opacity-50');
-                showToast("Cargando registro en Google Sheets...");
-
-                try {
-                    await fetch(GOOGLE_SCRIPT_URL, {
-                        method: 'POST',
-                        mode: 'no-cors',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(filasPayload)
-                    });
-                    showToast("¡Reporte cargado con éxito!");
-                } catch (err) {
-                    showToast("Reporte generado (sin conexión externa)");
-                } finally {
-                    btnSubmit.disabled = false;
-                    btnSubmit.classList.remove('opacity-50');
-                }
-            }
-
-            resultadoContainer.scrollIntoView({ behavior: 'smooth' });
-        });
-
-        // Copiar Reporte
-        document.getElementById('btn-copiar').addEventListener('click', function() {
-            const textarea = document.createElement('textarea');
-            textarea.value = reporteTexto.innerText;
-            document.body.appendChild(textarea);
-            textarea.select();
-            document.execCommand('copy');
-            document.body.removeChild(textarea);
-            showToast("Reporte copiado al portapapeles");
-        });
-
-        // Descargar CSV
-        document.getElementById('btn-csv').addEventListener('click', function() {
-            const fechaStr = new Date().toISOString().split('T')[0];
-            let csvContent = "data:text/csv;charset=utf-8,";
-            let nombreArchivo = `Parte_Diario_${fechaStr}.csv`;
-
-            if (modoActual === 'PERSONAL') {
-                const rol = personalRolSelect.value || "Personal";
-                const nombre = personalNombreAuto.value || "SinNombre";
-                const sector = document.getElementById('personal-sector').value.trim() || "-";
-                const empresa = document.getElementById('personal-empresa').value.trim() || "SSR MINING";
-                const tarea = (document.getElementById('personal-detalle').value.trim() || "-").replace(/"/g, '""');
-                const tiempo = calcularTiempoPersonal().texto;
-                csvContent += "Fecha,Empresa,Rol,Personal,Sector,Empezo,Termino,Tiempo_Neto,Tareas\n";
-                csvContent += `"${fechaStr}","${empresa}","${rol}","${nombre}","${sector}","${empezoInput.value}","${terminoInput.value}","${tiempo}","${tarea}"\n`;
-                nombreArchivo = `Parte_Personal_${fechaStr}_${rol}.csv`;
-            } else {
-                const operador = operadorInput.value.trim() || "SinOperador";
-                const equipo = equipoSelect.value || "SinEquipo";
-                const gasoilLts = document.getElementById('gasoil-litros').value || 0;
-                const detalle = (document.getElementById('camioneta-comentarios').value.trim() || document.getElementById('maquinaria-detalle').value.trim() || "-").replace(/"/g, '""');
-                csvContent += "Fecha,Empresa,Operador,Equipo,Detalle,Gasoil_Lts\n";
-                csvContent += `"${fechaStr}","SSR MINING","${operador}","${equipo}","${detalle}",${gasoilLts}\n`;
-                nombreArchivo = `Parte_Equipo_${fechaStr}_${operador.replace(/\s+/g, '_')}.csv`;
-            }
-
-            const link = document.createElement("a");
-            link.setAttribute("href", encodeURI(csvContent));
-            link.setAttribute("download", nombreArchivo);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            showToast("Archivo CSV descargado");
-        });
-
-        // Limpiar Formulario
-        document.getElementById('btn-limpiar').addEventListener('click', function() {
-            form.reset();
-            document.getElementById('personal-empresa').value = "SSR MINING";
-            document.getElementById('personal-empezo').value = "07:00";
-            document.getElementById('personal-termino').value = "19:00";
-            kmRecorridosInput.value = "0";
-            horasTrabajadasInput.value = "0.0";
-            tiempoInput.value = "11 hs 00 min";
-            personalNombreAuto.value = "";
-            subcategoriaSelect.disabled = true;
-            subcategoriaSelect.innerHTML = '<option value="">Primero seleccione categoría...</option>';
-            equipoSelect.disabled = true;
-            equipoSelect.innerHTML = '<option value="">Primero seleccione tipo...</option>';
-            document.getElementById('repartos-lista').innerHTML = '';
-            document.getElementById('panel-reparto-combustible').classList.add('hidden');
-            document.getElementById('container-cisterna-carga').classList.add('hidden');
-            panelDetencion.classList.add('hidden');
-            containerOtro.classList.add('hidden');
-            resultadoContainer.classList.add('hidden');
-            cambiarModo(modoActual);
-            showToast("Formulario reajustado");
-        });
-
-        function showToast(msg) {
-            const toast = document.getElementById('toast');
-            document.getElementById('toast-msg').innerText = msg;
-            toast.classList.remove('translate-y-20', 'opacity-0');
-            toast.classList.add('translate-y-0', 'opacity-100');
-            setTimeout(() => {
-                toast.classList.remove('translate-y-0', 'opacity-100');
-                toast.classList.add('translate-y-20', 'opacity-0');
-            }, 3000);
-        }
-    </script>
-</body>
-</html>
+      </script>
+    `).setWidth(420).setHeight(210);
+
+    ui.showModalDialog(htmlModal, 'Imprimir Todos los Partes en PDF');
+
+  } finally {
+    if (shCliente) shCliente.showRows(1, 2);
+    todasLasHojas.forEach(s => {
+      const nom = s.getName();
+      if (estadoOriginal[nom]) {
+        s.hideSheet();
+      } else if (s.isSheetHidden()) {
+        s.showSheet();
+      }
+    });
+    SpreadsheetApp.flush();
+  }
+}
+
+/**
+ * REINICIA LAS PLANILLAS DESDE CERO (CON DOBLE CONFIRMACIÓN)
+ * - Conserva encabezados (fila 1) en las hojas _Base_*
+ * - Limpia registros cargados en las bases y campos dinámicos de Reporte_Cliente y Semi
+ */
+function reiniciarPlanillasDesdeCero() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+
+  const aviso1 = ui.alert(
+    '⚠️ Reiniciar planillas desde cero',
+    'Esta acción borrará todos los registros cargados en _Base_Personal, _Base_Maquinas y _Base_Camionetas, y limpiará los datos dinámicos de Reporte_Cliente y Semi.\n\nLos encabezados de las bases se mantendrán.\n\n¿Deseás continuar?',
+    ui.ButtonSet.YES_NO
+  );
+
+  if (aviso1 !== ui.Button.YES) {
+    ui.alert('Operación cancelada. No se modificó ninguna planilla.');
+    return;
+  }
+
+  const confirmacion = ui.prompt(
+    'Confirmación final',
+    'Escribí exactamente REINICIAR para vaciar las bases y reiniciar las planillas:',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (
+    confirmacion.getSelectedButton() !== ui.Button.OK ||
+    String(confirmacion.getResponseText() || '').trim() !== 'REINICIAR'
+  ) {
+    ui.alert('Confirmación no válida. Operación cancelada.');
+    return;
+  }
+
+  const hojasBase = ['_Base_Personal', '_Base_Maquinas', '_Base_Camionetas'];
+  hojasBase.forEach((nombreHoja) => {
+    const hoja = ss.getSheetByName(nombreHoja);
+    if (!hoja) return;
+    const ultimaFila = hoja.getLastRow();
+    const ultimaCol = hoja.getLastColumn();
+    if (ultimaFila > 1 && ultimaCol > 0) {
+      hoja.getRange(2, 1, ultimaFila - 1, ultimaCol).clearContent();
+    }
+  });
+
+  const shCliente = ss.getSheetByName('Reporte_Cliente');
+  if (shCliente) {
+    shCliente.getRange('C1').clearContent();
+    shCliente.getRange('G3').clearContent();
+    shCliente.getRange('F4').clearContent();
+    shCliente.getRange('E5').clearContent();
+    shCliente.getRange('B9:E22').clearContent();
+    shCliente.getRange('I9').clearContent();
+    shCliente.getRange('B25:F29').clearContent();
+    shCliente.getRange('I24').clearContent();
+  }
+
+  const shSemi = ss.getSheetByName('Semi');
+  if (shSemi) {
+    shSemi.getRange('G4').clearContent();
+    shSemi.getRange('G7').clearContent();
+    shSemi.getRange('G8').clearContent();
+    ['B12', 'C12', 'D12', 'B13', 'C13', 'D13', 'C14', 'D14', 'D15', 'C17', 'D20'].forEach(celda => {
+      const rng = shSemi.getRange(celda);
+      if (!rng.getFormula()) rng.clearContent();
+    });
+  }
+
+  const hojaPortada = ss.getSheetByName('Imprimir_Partes');
+  if (hojaPortada) {
+    hojaPortada.getRange('B3').clearContent();
+  }
+
+  SpreadsheetApp.flush();
+  ui.alert('✅ Planillas reiniciadas desde cero. Las bases quedaron listas para nuevos registros.');
+}
